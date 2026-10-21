@@ -14,7 +14,7 @@ Nothing is installed. Per-library indexes and thumbnails are cached in
 %APPDATA%\\ValetLite.
 """
 __title__ = "Valet\nLite"
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 __persistentengine__ = True   # the window stays open, so the engine must stay alive
 
 import os
@@ -59,8 +59,10 @@ APPDOMAIN_KEY = "ValetLite.MainWindow"
 BACKUP_RE = re.compile(r"\.\d{4}\.rfa$", re.I)   # skip Revit backups like Door.0003.rfa
 IMG_EXTS = (".png", ".jpg", ".jpeg")
 
-TILE_W = 130          # tile width incl. margin (must match the XAML)
-TILE_IMG = 108        # decoded thumbnail width for tiles
+TILE_SIZE = 108       # default thumbnail size in the grid (the slider changes it)
+TILE_MIN, TILE_MAX = 64, 256
+TILE_EXTRA_W = 22     # tile width = thumbnail + padding, border and margin
+TILE_EXTRA_H = 48     # tile height = thumbnail + room for the name
 SAVE_EVERY = 250      # index checkpoint while reading families
 POST_EVERY = 1000     # push newly read families into the browser
 
@@ -443,23 +445,48 @@ def catalog_path(fam_path):
     return p if os.path.isfile(p) else None
 
 
+def _first_field(line, sep):
+    """The first column of a type catalog row, which is the type name.
+    Follows the CSV rules Revit uses: a quoted value can contain commas, and
+    a doubled quote inside it ("") is one literal quote, e.g. "24"" Base"
+    is the type 24" Base. (The old reader stopped at the first quote, so
+    names with inch marks were cut short and never matched Revit's.)"""
+    line = line.lstrip()
+    if not line.startswith('"'):
+        return line.split(sep)[0]
+    out = []
+    i, n = 1, len(line)
+    while i < n:
+        c = line[i]
+        if c == '"':
+            if i + 1 < n and line[i + 1] == '"':
+                out.append('"')
+                i += 2
+                continue
+            break   # closing quote
+        out.append(c)
+        i += 1
+    return u"".join(out)
+
+
 def read_catalog_types(cat):
     types = []
     try:
         lines = list(File.ReadAllLines(cat))   # .NET handles UTF-16 / UTF-8 BOMs
     except Exception:
         return types
+    if not lines:
+        return types
+    # Catalogs saved with a European list separator use ";" instead of ","
+    header = lines[0]
+    sep = ";" if (";" in header and "," not in header) else ","
+    seen = set()
     for line in lines[1:]:
-        line = line.strip()
-        if not line:
+        if not line.strip():
             continue
-        if line.startswith('"'):
-            end = line.find('"', 1)
-            name = line[1:end] if end > 0 else line[1:]
-        else:
-            name = line.split(",")[0]
-        name = name.strip()
-        if name:
+        name = _first_field(line, sep).strip()
+        if name and name not in seen:
+            seen.add(name)
             types.append(name)
     return types
 
@@ -618,6 +645,7 @@ class ThumbLoader(object):
         self.pending = []
         self.wake = threading.Event()
         self.loaded = collections.deque()
+        self.decode_width = TILE_SIZE
         self.alive = True
         t = threading.Thread(target=self._run)
         t.daemon = True
@@ -649,11 +677,19 @@ class ThumbLoader(object):
                         self.wake.clear()
                 if item is None or not self.alive:
                     continue
-                bmp = load_bitmap(item.rec.get("thumb"), TILE_IMG)
+                bmp = load_bitmap(item.rec.get("thumb"), self.decode_width)
                 if bmp is not None:
                     self.dispatcher.BeginInvoke(self._deliver_later(item, bmp))
             except Exception:
                 pass
+
+    def reload_all(self):   # UI thread: thumbnails are re-decoded at the new size
+        with self.lock:
+            self.pending = []
+        while self.loaded:
+            it = self.loaded.popleft()
+            it.drop_thumb()
+            it.OnPropertyChanged("thumb")   # visible tiles ask for a fresh one
 
     def _deliver(self, item, bmp):   # UI thread
         if not self.alive:
@@ -1059,7 +1095,7 @@ MAIN_XAML = """
 
     <DockPanel Grid.Row="0" Margin="0,0,0,8">
       <Button DockPanel.Dock="Right" Content="Settings..." Width="90" Margin="6,0,0,0" Click="libraries_click"/>
-      <ComboBox x:Name="lib_cb" DockPanel.Dock="Right" Width="200" Margin="6,0,0,0" SelectionChanged="filter_changed"/>
+      <ComboBox x:Name="lib_cb" DockPanel.Dock="Right" Width="200" Margin="6,0,0,0" SelectionChanged="lib_changed"/>
       <ComboBox x:Name="cat_cb" DockPanel.Dock="Right" Width="200" Margin="6,0,0,0" SelectionChanged="filter_changed"/>
       <TextBlock Text="Search:" VerticalAlignment="Center" Margin="0,0,6,0"/>
       <TextBox x:Name="search_tb" TextChanged="search_changed" KeyDown="search_keydown"
@@ -1092,10 +1128,10 @@ MAIN_XAML = """
               </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                  <Border Width="124" Height="156" Margin="3" Padding="4" CornerRadius="4" BorderThickness="2"
+                  <Border Width="{DynamicResource TileW}" Height="{DynamicResource TileH}" Margin="3" Padding="4" CornerRadius="4" BorderThickness="2"
                           Background="{Binding bg}" BorderBrush="{Binding border}" ToolTip="{Binding tooltip}">
                     <StackPanel>
-                      <Border Width="108" Height="108" Background="{DynamicResource ThumbBg}" BorderBrush="{DynamicResource ThumbBorder}" BorderThickness="1">
+                      <Border Width="{DynamicResource TileImg}" Height="{DynamicResource TileImg}" Background="{DynamicResource ThumbBg}" BorderBrush="{DynamicResource ThumbBorder}" BorderThickness="1">
                         <Image Source="{Binding thumb}" Stretch="Uniform" Margin="3"/>
                       </Border>
                       <TextBlock Text="{Binding name}" TextWrapping="Wrap" TextAlignment="Center"
@@ -1113,13 +1149,15 @@ MAIN_XAML = """
       <Border Grid.Column="1" Margin="10,0,0,0" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1" Padding="10">
         <DockPanel>
           <StackPanel DockPanel.Dock="Top">
-            <Border Height="200" Background="{DynamicResource ThumbBg}">
+            <Border Height="200" Background="{DynamicResource ThumbBg}" Cursor="Hand"
+                    ToolTip="Drag into a view to place the picked types"
+                    PreviewMouseLeftButtonDown="detail_mouse_down" PreviewMouseMove="detail_mouse_move">
               <Image x:Name="detail_img" Stretch="Uniform"/>
             </Border>
             <TextBlock x:Name="detail_name" FontWeight="Bold" FontSize="14" TextWrapping="Wrap" Margin="0,8,0,2"
                        Text="Pick a family"/>
             <TextBlock x:Name="detail_meta" TextWrapping="Wrap" Foreground="{DynamicResource SubFg}"
-                       Text="Click a tile to see its types. Pick the types you want, then drag the tile into a view."/>
+                       Text="Click a tile to see its types. Pick the types you want, then drag the tile (or this picture) into a view."/>
             <TextBlock Text="Types (Ctrl / Shift to pick several):" Margin="0,10,0,4"/>
           </StackPanel>
           <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
@@ -1133,7 +1171,14 @@ MAIN_XAML = """
       </Border>
     </Grid>
 
-    <TextBlock x:Name="status_tb" Grid.Row="2" Margin="0,8,0,0" Foreground="{DynamicResource SubFg}" TextTrimming="CharacterEllipsis"/>
+    <DockPanel Grid.Row="2" Margin="0,8,0,0">
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="10,0,0,0">
+        <TextBlock Text="Size" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource SubFg}"/>
+        <Slider x:Name="size_sl" Width="140" Minimum="64" Maximum="256" SmallChange="8" LargeChange="32"
+                VerticalAlignment="Center" ValueChanged="size_changed" ToolTip="Thumbnail size"/>
+      </StackPanel>
+      <TextBlock x:Name="status_tb" VerticalAlignment="Center" Foreground="{DynamicResource SubFg}" TextTrimming="CharacterEllipsis"/>
+    </DockPanel>
   </Grid>
 </Window>
 """
@@ -1146,6 +1191,8 @@ class ValetWindow(forms.WPFWindow):
         self.uiapp = uiapp
         self.Title = u"Valet Lite  v" + VERSION
         apply_theme(self)
+        self.tile_size = self._saved_tile_size()
+        self._set_tile_resources(self.tile_size)
         self.handler = ValetEventHandler(self)
         self.ext_event = UI.ExternalEvent.Create(self.handler)   # created in API context
         self._closed = False
@@ -1157,6 +1204,7 @@ class ValetWindow(forms.WPFWindow):
         self.current_uses_catalog = False
         self._drag_item = None
         self._drag_start = None
+        self._drag_from = None
         self._cols = 0
         self._pending_keep = True
         self._sv = None
@@ -1168,6 +1216,11 @@ class ValetWindow(forms.WPFWindow):
         self.timer = DispatcherTimer()
         self.timer.Interval = TimeSpan.FromMilliseconds(250)
         self.timer.Tick += self._timer_tick
+        self.size_timer = DispatcherTimer()   # re-decode thumbnails once the slider settles
+        self.size_timer.Interval = TimeSpan.FromMilliseconds(350)
+        self.size_timer.Tick += self._size_settled
+        self.loader.decode_width = self.tile_size
+        self.size_sl.Value = self.tile_size
         self.Closed += self._on_closed
         self.restore_geometry()
         self.load_libraries()
@@ -1244,10 +1297,15 @@ class ValetWindow(forms.WPFWindow):
         self.lib_cb.SelectedIndex = idx if 0 <= idx <= len(self.libs) else 0
         self._ready = was
 
+    def _selected_libs(self):
+        li = self.lib_cb.SelectedIndex
+        return self.libs if li <= 0 or li > len(self.libs) else [self.libs[li - 1]]
+
     def _refresh_categories(self):
+        """Only list categories that exist in the library picked on the right."""
         cats = set()
-        for items in self.lib_items.values():
-            for it in items:
+        for lib in self._selected_libs():
+            for it in self.lib_items.get(lib, []):
                 cats.add(it.category)
         values = [ALL_CATS] + sorted(cats)
         cur = self.cat_cb.SelectedItem
@@ -1273,8 +1331,7 @@ class ValetWindow(forms.WPFWindow):
     def apply_filter(self, keep_scroll=False):
         terms = (self.search_tb.Text or u"").lower().split()
         cat = self.cat_cb.SelectedItem
-        li = self.lib_cb.SelectedIndex
-        libs = self.libs if li <= 0 else [self.libs[li - 1]]
+        libs = self._selected_libs()
         shown = []
         total = 0
         for lib in libs:
@@ -1297,7 +1354,7 @@ class ValetWindow(forms.WPFWindow):
         w = self.grid_lb.ActualWidth
         if not w or w <= 0:
             w = max(400, self.Width - 340)
-        return max(1, int((w - 26) // TILE_W))
+        return max(1, int((w - 26) // (self.tile_size + TILE_EXTRA_W)))
 
     def _rebuild_rows(self, keep_scroll):
         self._cols = self._columns()
@@ -1337,6 +1394,46 @@ class ValetWindow(forms.WPFWindow):
         if self._ready:
             self.apply_filter(False)
 
+    def lib_changed(self, sender, args):
+        if self._ready:
+            self._refresh_categories()   # falls back to "All categories" if the old one isn't here
+            self.apply_filter(False)
+
+    # thumbnail size slider -------------------------------------------------
+    def _saved_tile_size(self):
+        try:
+            v = int(float(cfg.get_option("tile_size", TILE_SIZE)))
+        except Exception:
+            v = TILE_SIZE
+        return max(TILE_MIN, min(TILE_MAX, v))
+
+    def _set_tile_resources(self, size):
+        self.Resources["TileImg"] = float(size)
+        self.Resources["TileW"] = float(size + TILE_EXTRA_W - 6)   # minus the 3px margin each side
+        self.Resources["TileH"] = float(size + TILE_EXTRA_H)
+
+    def size_changed(self, sender, args):
+        if not getattr(self, "_ready", False):   # also fires while the window is still loading
+            return
+        size = int(round(self.size_sl.Value))
+        if size == self.tile_size:
+            return
+        self.tile_size = size
+        self._set_tile_resources(size)
+        if self._columns() != self._cols:
+            self.schedule_filter(keep_scroll=True)
+        self.size_timer.Stop()
+        self.size_timer.Start()
+
+    def _size_settled(self, sender, args):
+        self.size_timer.Stop()
+        cfg.tile_size = str(self.tile_size)
+        save_cfg()
+        # sharper thumbnails when growing; smaller ones save memory when shrinking
+        if self.tile_size != self.loader.decode_width:
+            self.loader.decode_width = self.tile_size
+            self.loader.reload_all()
+
     def search_keydown(self, sender, args):
         if args.Key == Key.Escape:
             self.search_tb.Text = ""
@@ -1363,15 +1460,30 @@ class ValetWindow(forms.WPFWindow):
             args.Handled = True
             return
         self._drag_item = it
+        self._drag_from = self.grid_lb
         self._drag_start = args.GetPosition(self.grid_lb)
 
     def grid_mouse_move(self, sender, args):
+        self._maybe_drag(args)
+
+    def detail_mouse_down(self, sender, args):   # the big image in the details panel
+        if self.selected is None:
+            return
+        self._drag_item = self.selected
+        self._drag_from = sender
+        self._drag_start = args.GetPosition(sender)
+
+    def detail_mouse_move(self, sender, args):
+        self._maybe_drag(args)
+
+    def _maybe_drag(self, args):
+        """Start a drag once the mouse has moved far enough with the button held."""
         if self._drag_item is None:
             return
         if args.LeftButton != MouseButtonState.Pressed:
             self._drag_item = None
             return
-        p = args.GetPosition(self.grid_lb)
+        p = args.GetPosition(self._drag_from)
         if (abs(p.X - self._drag_start.X) < SystemParameters.MinimumHorizontalDragDistance * 2 and
                 abs(p.Y - self._drag_start.Y) < SystemParameters.MinimumVerticalDragDistance * 2):
             return
@@ -1514,6 +1626,7 @@ class ValetWindow(forms.WPFWindow):
     def _on_closed(self, sender, args):
         self._closed = True
         self.timer.Stop()
+        self.size_timer.Stop()
         self.loader.stop()
         if self.scanner:
             self.scanner.stop()   # it saves its progress before exiting
