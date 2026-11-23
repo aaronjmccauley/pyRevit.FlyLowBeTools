@@ -1,0 +1,10 @@
+title: Valet Lite
+tooltip: |-
+  Valet Lite  v2.2.0
+  An in-house family browser for Revit. Search your office family libraries by name, category or type with thumbnails, then load only the types you need, place them, or drag them straight into a view.
+
+  Click: open the browser.
+  Shift-click: settings (library folders, indexes, light/dark theme).
+author: Aaron McCauley
+engine:
+  persistent: true
