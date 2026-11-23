@@ -2,7 +2,7 @@
 
 A pyRevit tool that opens a Revit schedule in an Excel-style grid beside the model. You can paste ranges from Excel, fill down, undo, then review and save everything as **one Revit undo step**. It works in workshared models: it saves what it can and explains anything it skips.
 
-Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 1.0.0.
+Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 1.0.1.
 
 ## Install
 
