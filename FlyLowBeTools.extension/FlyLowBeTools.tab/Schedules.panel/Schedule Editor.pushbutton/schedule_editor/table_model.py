@@ -12,6 +12,7 @@ A value spec describes what to write into a cell:
 """
 from schedule_editor import config
 from schedule_editor import values as V
+from schedule_editor.series import line_filler
 
 # Edit states
 OK = "ok"
@@ -358,6 +359,44 @@ class TableModel(object):
             spec = self.source_spec(vis_rows[src_vr], vis_cols[src_vc])
             for vr, vc in cells[1:]:
                 self._assign(vis_rows[vr], vis_cols[vc], spec, changes,
+                             result)
+        self._commit(changes)
+        return result
+
+    def fill_drag(self, source, target, vis_rows, vis_cols, invert=False):
+        """Excel fill handle: extend the source block across the target.
+
+        `source` and `target` are visible rectangles (top, left, bottom,
+        right); target contains source and extends it in one direction.
+        Each line along that direction continues as an Excel series where
+        it can (see series.py) and otherwise repeats the source pattern,
+        copying raw values. `invert` is the Ctrl modifier. One undo step.
+        """
+        result, changes = Result(), {}
+        s_top, s_left, s_bottom, s_right = source
+        t_top, t_left, t_bottom, t_right = target
+        vertical = t_top < s_top or t_bottom > s_bottom
+        if vertical:
+            lines = [[(vr, vc) for vr in range(s_top, s_bottom + 1)]
+                     for vc in range(s_left, s_right + 1)]
+        else:
+            lines = [[(vr, vc) for vc in range(s_left, s_right + 1)]
+                     for vr in range(s_top, s_bottom + 1)]
+        for line in lines:
+            first_vr, first_vc = line[0]
+            r0, c0 = vis_rows[first_vr], vis_cols[first_vc]
+            specs = [self.source_spec(vis_rows[vr], vis_cols[vc])
+                     for vr, vc in line]
+            value_at = line_filler(specs, self.cell(r0, c0).kind, invert)
+            if vertical:
+                cells = [(vr, first_vc) for vr in range(t_top, t_bottom + 1)
+                         if not s_top <= vr <= s_bottom]
+            else:
+                cells = [(first_vr, vc) for vc in range(t_left, t_right + 1)
+                         if not s_left <= vc <= s_right]
+            for vr, vc in cells:
+                k = (vr - first_vr) if vertical else (vc - first_vc)
+                self._assign(vis_rows[vr], vis_cols[vc], value_at(k), changes,
                              result)
         self._commit(changes)
         return result

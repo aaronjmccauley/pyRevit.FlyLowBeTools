@@ -5,6 +5,7 @@
     <SolidColorBrush x:Key="Panel" Color="#1F2023"/>
     <SolidColorBrush x:Key="Fg" Color="#E6E6E6"/>
     <SolidColorBrush x:Key="FgMuted" Color="#A0A4AA"/>
+    <SolidColorBrush x:Key="FgLocked" Color="#C2C5CA"/>
     <SolidColorBrush x:Key="Border" Color="#45484E"/>
     <SolidColorBrush x:Key="Header" Color="#33363B"/>
     <SolidColorBrush x:Key="GridLine" Color="#3A3D42"/>
@@ -19,7 +20,7 @@
     <SolidColorBrush x:Key="BannerInfo" Color="#24384F"/>
     <SolidColorBrush x:Key="BannerWarn" Color="#4A3A1C"/>
     <SolidColorBrush x:Key="StateEdited" Color="#203A57"/>
-    <SolidColorBrush x:Key="StateLocked" Color="#2A2B2E"/>
+    <SolidColorBrush x:Key="StateLocked" Color="#2D2E32"/>
     <SolidColorBrush x:Key="StateOwned" Color="#3A2F45"/>
     <SolidColorBrush x:Key="StateInvalid" Color="#5A2326"/>
     <SolidColorBrush x:Key="StateConflict" Color="#55441B"/>

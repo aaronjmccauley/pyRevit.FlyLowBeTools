@@ -2,7 +2,7 @@
 
 A pyRevit tool that opens a Revit schedule in an Excel-style grid beside the model. You can paste ranges from Excel, fill down, undo, then review and save everything as **one Revit undo step**. It works in workshared models: it saves what it can and explains anything it skips.
 
-Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 1.0.0.
+Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 1.2.0.
 
 ## Install
 
@@ -12,11 +12,17 @@ Then click pyRevit → **Reload**. After updating the files, always reload, beca
 
 ## Use
 
-1. Open a schedule, or select one in the Project Browser, and click **Schedule Editor**. You can also pick a schedule from the dropdown at any time.
+1. Open a schedule, or select one in the Project Browser, and click **Schedule Editor**. The editor follows Revit: switch to another schedule in Revit and it loads that one, asking first if you have unsaved edits. You can also pick any schedule from the dropdown (type to filter, Enter to open).
 2. Edit in the grid:
    - Type to replace a cell, or press F2 to edit it.
    - Ctrl+C / Ctrl+V copies and pastes, including to and from Excel.
-   - Ctrl+D fills down and Ctrl+R fills right.
+   - Ctrl+D fills down and Ctrl+R fills right. You can also drag the small square at the bottom-right corner of the selection, as in Excel. It follows Excel's series rules:
+     - Text ending in a number counts up: `D-101` → D-102, D-103. Leading zeros are kept.
+     - Two or more cells with a steady step continue it: 10, 15 → 20, 25.
+     - A single plain number copies.
+     - Anything else repeats.
+     - Dragging up or left counts down.
+     - Hold **Ctrl** as you release to switch between copy and series.
    - Delete clears text cells.
    - Ctrl+Z / Ctrl+Y undo and redo.
 3. Click **Save & Update** (Ctrl+S). The review lists every change, conflict and skip before anything is written.
@@ -28,7 +34,7 @@ Other controls:
 - **Refresh** (F5) reloads values from the model and keeps your unsaved edits.
 - Double-click a row header to select and zoom to that element in Revit.
 
-**Cell colours:** blue = edited · grey = locked (hover for the reason) · purple = owned by someone else · red = invalid · amber = conflict (the model changed since you edited) · orange = skipped at the last save.
+**Cell colours:** blue = edited · grey = locked (still readable; hover for the reason). Calculated and related-element columns (formulas, Room fields) show the values the schedule displays, wherever a row can be matched to its element without doubt · purple = owned by someone else · red = invalid · amber = conflict (the model changed since you edited) · orange = skipped at the last save.
 
 **Lengths:** type them as you would in Revit (`3'-6"`, `42"`, `1067 mm`). A bare number is read in project units: `42` means 42 feet, just as in Revit. The review flags any length that changes by more than 10×.
 
