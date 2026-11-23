@@ -1,1 +1,48 @@
 # pyRevit.FlyLowBeTools
+
+In-house pyRevit tools for Revit 2025 (pyRevit 6.4, IronPython 2.7), packaged as one extension: **FlyLowBeTools**.
+
+| Tool | Panel | What it does | Docs |
+| --- | --- | --- | --- |
+| Valet Lite (v2.2.0) | Library | Family browser: search office libraries with thumbnails, load only the types you need, place them or drag them into a view | [docs/valet-lite.md](docs/valet-lite.md) |
+| Schedule Editor (v1.0.0) | Schedules | Edit a schedule in an Excel-style grid (paste, fill down, undo) and save as one reviewed Revit undo step, safely in workshared models | [docs/schedule-editor.md](docs/schedule-editor.md) |
+
+## Install
+
+1. Clone or download this repo anywhere, for example `O:\Employee Folders\<you>\pyRevit\pyRevit.FlyLowBeTools`.
+2. In pyRevit → Settings → **Custom Extension Directories**, add the repo folder (the one that contains `FlyLowBeTools.extension`).
+3. Click pyRevit → **Reload**. A **FlyLowBeTools** tab appears.
+
+To update, pull or re-download, then reload pyRevit. Reloading matters: both tools keep their code in memory while their windows are open.
+
+## Layout
+
+```
+FlyLowBeTools.extension/          the pyRevit extension (only this is loaded by pyRevit)
+  FlyLowBeTools.tab/
+    Library.panel/ValetLite.pushbutton/
+    Schedules.panel/Schedule Editor.pushbutton/
+docs/                             one page per tool
+tests/<tool>/                     pytest suites for pure-Python code
+dev/                              developer scripts (icon generator)
+```
+
+Add a new tool as a pushbutton folder under a panel, with its docs in `docs/` and any tests in `tests/<tool>/`.
+
+## Development
+
+Install the dev requirements:
+
+```bash
+pip install -r requirements-dev.txt
+```
+
+Run every tool's tests:
+
+```bash
+python3 -m pytest
+```
+
+## Versions and history
+
+Tools are versioned separately. Tags are prefixed with the tool name (`schedule-editor-v1.0.0`, `valet-lite-v2.2.0`). Each tool keeps its original history: Valet Lite came from `aaronjmccauley/Valet-Lite` and Schedule Editor from its own repository.
