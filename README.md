@@ -23,6 +23,7 @@ FlyLowBeTools.extension/          the pyRevit extension (only this is loaded by 
     Library.panel/ValetLite.pushbutton/
     Schedules.panel/Schedule Editor.pushbutton/
 docs/                             one page per tool
+  handoffs/                       dated session handoff notes (YYYY.MM.DD Handoff - <Tool>.md)
 tests/<tool>/                     pytest suites for pure-Python code
 dev/                              developer scripts (icon generator)
 ```
