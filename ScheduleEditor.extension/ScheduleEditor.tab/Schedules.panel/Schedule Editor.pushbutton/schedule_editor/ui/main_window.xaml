@@ -1,0 +1,115 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Schedule Editor"
+        Width="1200" Height="760" MinWidth="720" MinHeight="420"
+        WindowStartupLocation="CenterScreen"
+        ShowInTaskbar="False"
+        FontFamily="Segoe UI" FontSize="12"
+        Background="{DynamicResource Bg}"
+        Foreground="{DynamicResource Fg}">
+    <DockPanel Margin="10">
+        <!-- Toolbar -->
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="240"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Button x:Name="PickerButton" Grid.Column="0" Click="on_picker_open"
+                    MinWidth="260" HorizontalContentAlignment="Left"
+                    ToolTip="Choose a schedule">
+                <DockPanel LastChildFill="True">
+                    <TextBlock DockPanel.Dock="Right" Text="&#x25BE;" Margin="10,0,0,0"/>
+                    <TextBlock x:Name="PickerText" Text="Choose a schedule..."
+                               TextTrimming="CharacterEllipsis" MaxWidth="360"/>
+                </DockPanel>
+            </Button>
+            <Button x:Name="RefreshButton" Grid.Column="1" Content="Refresh" Click="on_refresh"
+                    ToolTip="Reload values from the model (F5). Unsaved edits are kept."/>
+            <Grid Grid.Column="2" Margin="6,0,0,0">
+                <TextBox x:Name="FilterBox" TextChanged="on_filter_changed"
+                         ToolTip="Show only rows containing this text. Never changes the model."/>
+                <TextBlock x:Name="FilterHint" Text="Filter rows" Margin="8,0,0,0"
+                           VerticalAlignment="Center" IsHitTestVisible="False"
+                           Style="{DynamicResource Muted}"/>
+            </Grid>
+            <TextBlock x:Name="PendingText" Grid.Column="4" VerticalAlignment="Center"
+                       Margin="0,0,12,0" Style="{DynamicResource Muted}" Text="No edits"/>
+            <Button x:Name="SaveButton" Grid.Column="5" Content="Save &amp; Update"
+                    Click="on_save" Style="{DynamicResource AccentButton}" Margin="0"
+                    ToolTip="Review and write your edits to the model (Ctrl+S)."/>
+        </Grid>
+
+        <!-- Schedule picker popup -->
+        <Popup x:Name="PickerPopup" DockPanel.Dock="Top" Height="0"
+               PlacementTarget="{Binding ElementName=PickerButton}" Placement="Bottom"
+               StaysOpen="False" AllowsTransparency="True">
+            <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}"
+                    BorderThickness="1" Padding="6" Width="440">
+                <DockPanel>
+                    <TextBox x:Name="PickerFilter" DockPanel.Dock="Top" Margin="0,0,0,6"
+                             TextChanged="on_picker_filter" PreviewKeyDown="on_picker_key"/>
+                    <ListBox x:Name="PickerList" Height="380" BorderThickness="0"
+                             MouseDoubleClick="on_picker_choose" PreviewKeyDown="on_picker_key"/>
+                </DockPanel>
+            </Border>
+        </Popup>
+
+        <!-- Banner -->
+        <Border x:Name="Banner" DockPanel.Dock="Top" Visibility="Collapsed"
+                Background="{DynamicResource BannerInfo}" CornerRadius="3"
+                Padding="10,6" Margin="0,0,0,8">
+            <DockPanel>
+                <Button x:Name="BannerClose" DockPanel.Dock="Right" Content="&#x2715;"
+                        Style="{DynamicResource FlatButton}" Click="on_banner_close" Margin="0"/>
+                <Button x:Name="BannerAction" DockPanel.Dock="Right" Click="on_banner_action"
+                        Visibility="Collapsed" Margin="0,0,6,0"/>
+                <TextBlock x:Name="BannerText" VerticalAlignment="Center" TextWrapping="Wrap"/>
+            </DockPanel>
+        </Border>
+
+        <!-- Status bar -->
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0" LastChildFill="True">
+            <TextBlock x:Name="StatusDoc" DockPanel.Dock="Left" Style="{DynamicResource Muted}"/>
+            <TextBlock x:Name="StatusRows" DockPanel.Dock="Left" Margin="16,0,0,0"
+                       Style="{DynamicResource Muted}"/>
+            <TextBlock x:Name="StatusTime" DockPanel.Dock="Left" Margin="16,0,0,0"
+                       Style="{DynamicResource Muted}"/>
+            <TextBlock x:Name="StatusMessage" Margin="16,0,0,0" TextTrimming="CharacterEllipsis"
+                       HorizontalAlignment="Right"/>
+        </DockPanel>
+
+        <!-- Grid -->
+        <Grid>
+            <DataGrid x:Name="MainGrid"
+                      Style="{DynamicResource EditorGrid}"
+                      AutoGenerateColumns="False"
+                      CanUserAddRows="False"
+                      CanUserDeleteRows="False"
+                      CanUserReorderColumns="False"
+                      CanUserSortColumns="True"
+                      CanUserResizeRows="False"
+                      SelectionUnit="CellOrRowHeader"
+                      SelectionMode="Extended"
+                      ClipboardCopyMode="None"
+                      HeadersVisibility="All"
+                      GridLinesVisibility="All"
+                      EnableRowVirtualization="True"
+                      EnableColumnVirtualization="True"
+                      VirtualizingPanel.IsVirtualizing="True"
+                      VirtualizingPanel.VirtualizationMode="Recycling"
+                      ScrollViewer.CanContentScroll="True"
+                      RowHeight="24"
+                      BeginningEdit="on_beginning_edit"
+                      CellEditEnding="on_cell_edit_ending"
+                      PreviewKeyDown="on_grid_key"
+                      MouseDoubleClick="on_grid_double_click"/>
+            <TextBlock x:Name="EmptyText" HorizontalAlignment="Center" VerticalAlignment="Center"
+                       Style="{DynamicResource Muted}" FontSize="14"
+                       Text="Loading..."/>
+        </Grid>
+    </DockPanel>
+</Window>
