@@ -362,6 +362,34 @@ class TableModel(object):
         self._commit(changes)
         return result
 
+    def fill_drag(self, source, target, vis_rows, vis_cols):
+        """Excel fill handle: repeat the source block across the target.
+
+        `source` and `target` are visible rectangles (top, left, bottom,
+        right); target contains source and extends it in one direction.
+        The source pattern repeats in that direction (up and left too) and
+        copies raw values, like fill down. One undo step.
+        """
+        result, changes = Result(), {}
+        s_top, s_left, s_bottom, s_right = source
+        t_top, t_left, t_bottom, t_right = target
+        height = s_bottom - s_top + 1
+        width = s_right - s_left + 1
+        specs = {}
+        for vr in range(t_top, t_bottom + 1):
+            for vc in range(t_left, t_right + 1):
+                if s_top <= vr <= s_bottom and s_left <= vc <= s_right:
+                    continue
+                src = (s_top + (vr - s_top) % height,
+                       s_left + (vc - s_left) % width)
+                if src not in specs:
+                    specs[src] = self.source_spec(vis_rows[src[0]],
+                                                  vis_cols[src[1]])
+                self._assign(vis_rows[vr], vis_cols[vc], specs[src], changes,
+                             result)
+        self._commit(changes)
+        return result
+
     def clear(self, selected, vis_rows, vis_cols):
         """Delete key: blank text cells; other kinds can't be blank."""
         result, changes = Result(), {}

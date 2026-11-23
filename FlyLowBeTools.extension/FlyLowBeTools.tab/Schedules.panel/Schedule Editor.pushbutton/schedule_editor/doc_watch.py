@@ -13,20 +13,24 @@ from Autodesk.Revit.UI.Events import ViewActivatedEventArgs
 
 from schedule_editor import config
 from schedule_editor.revit_common import eid_value
+from schedule_editor.revit_reader import is_eligible
 
 OWN_OPERATIONS = ("TransactionCommitted", "TransactionRolledBack",
                   "TransactionGroupRolledBack")
 
 
 class DocWatch(object):
-    """Calls on_stale(text), on_lock(reason) and on_unlock() as needed."""
+    """Calls on_stale(text), on_lock(reason), on_unlock() and
+    on_schedule(id, name) when an editable schedule becomes active."""
 
-    def __init__(self, uiapp, doc, on_stale, on_lock, on_unlock):
+    def __init__(self, uiapp, doc, on_stale, on_lock, on_unlock,
+                 on_schedule=None):
         self.uiapp = uiapp
         self.doc = doc
         self.on_stale = on_stale
         self.on_lock = on_lock
         self.on_unlock = on_unlock
+        self.on_schedule = on_schedule
         self.loaded_ids = set()
         self.subscribed = False
         # One delegate each: IronPython only removes the exact instance added.
@@ -86,7 +90,13 @@ class DocWatch(object):
             self.on_lock(u"closed")
 
     def _on_activated(self, sender, args):
-        if self._is_bound(args.Document):
-            self.on_unlock()
-        else:
+        if not self._is_bound(args.Document):
             self.on_lock(u"inactive")
+            return
+        self.on_unlock()
+        try:
+            view = args.CurrentActiveView
+            if self.on_schedule is not None and is_eligible(view):
+                self.on_schedule(eid_value(view.Id), view.Name)
+        except Exception:
+            pass

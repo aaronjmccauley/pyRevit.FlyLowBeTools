@@ -185,6 +185,40 @@ def test_fill_right_from_leftmost_cell():
     assert m.edits[(0, 1)].state == INVALID
 
 
+def test_fill_drag_down_repeats_a_two_row_pattern():
+    m = make_model(4)
+    m.set_text(0, 0, u"A")
+    m.set_text(1, 0, u"B")
+    m.fill_drag((0, 0, 1, 0), (0, 0, 3, 0), IDENTITY_ROWS, IDENTITY_COLS)
+    assert [m.cell_text(r, 0) for r in range(4)] == [u"A", u"B", u"A", u"B"]
+
+
+def test_fill_drag_up_and_right():
+    m = make_model()
+    m.set_text(3, 0, u"Z")
+    m.fill_drag((3, 0, 3, 0), (1, 0, 3, 0), IDENTITY_ROWS, IDENTITY_COLS)
+    assert m.cell_text(1, 0) == u"Z" and m.cell_text(2, 0) == u"Z"
+    assert m.cell_text(0, 0) == u"D-0"
+    m.fill_drag((0, 0, 0, 0), (0, 0, 0, 1), IDENTITY_ROWS, IDENTITY_COLS)
+    assert m.edits[(0, 1)].state == INVALID  # "D-0" into an integer column
+
+
+def test_fill_drag_copies_raw_values_and_is_one_undo_step():
+    m = make_model()
+    m.rows[0].cells[3] = Cell(3.5104166667, u"3' - 6 1/8\"", V.KIND_DOUBLE)
+    m.fill_drag((0, 3, 0, 3), (0, 3, 3, 3), IDENTITY_ROWS, IDENTITY_COLS)
+    assert m.edits[(3, 3)].raw == 3.5104166667
+    m.undo()
+    assert not m.edits
+
+
+def test_fill_drag_skips_locked_cells():
+    m = make_model()
+    result = m.fill_drag((0, 4, 0, 5), (0, 4, 1, 5), IDENTITY_ROWS,
+                         IDENTITY_COLS)
+    assert result.counts["locked"] == 1
+
+
 def test_clear_blanks_strings_only():
     m = make_model()
     result = m.clear([(0, 0), (0, 1), (0, 3)], IDENTITY_ROWS, IDENTITY_COLS)

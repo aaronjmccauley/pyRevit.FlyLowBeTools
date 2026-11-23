@@ -9,9 +9,10 @@ from datetime import datetime
 
 from System import Action, TimeSpan
 from System.Collections.Generic import List
-from System.Windows import Clipboard, Visibility
+from System.Windows import Clipboard, Point, Visibility
 from System.Windows.Controls import (
-    DataGrid, DataGridEditAction, DataGridEditingUnit,
+    Canvas, DataGrid, DataGridCell, DataGridCellInfo, DataGridEditAction,
+    DataGridEditingUnit, DataGridRow, ScrollChangedEventHandler, ScrollViewer,
 )
 from System.Windows.Controls.Primitives import DataGridRowHeader
 from System.Windows.Input import Cursors, Key, Keyboard, ModifierKeys
@@ -73,17 +74,23 @@ class MainWindow(forms.WPFWindow):
         self.clip_cache = None
         self.banner_callback = None
         self.closing_confirmed = False
+        self.fill_rect = None     # visible (top, left, bottom, right)
+        self.fill_drag = None     # {"source": rect, "target": rect} while dragging
 
         self.bridge = Bridge(self.logger)
         self.bridge.start()
         self.watch = DocWatch(uiapp, doc, self.on_stale, self.on_lock,
-                              self.on_unlock)
+                              self.on_unlock, self.on_schedule_activated)
         self.watch.subscribe()
         self.adapter = GridAdapter(self.MainGrid, self.on_cell_tooltip)
 
         self.parse_timer = self._timer(config.PARSE_DELAY_MS, self.on_parse_tick)
         self.filter_timer = self._timer(250, self.on_filter_tick)
 
+        self.MainGrid.SelectedCellsChanged += self.on_selection_changed
+        self.MainGrid.AddHandler(ScrollViewer.ScrollChangedEvent,
+                                 ScrollChangedEventHandler(self.on_grid_moved))
+        self.MainGrid.SizeChanged += self.on_grid_moved
         self.PreviewKeyDown += self.on_window_key
         self.Closing += self.on_closing
         self.Closed += self.on_closed
@@ -239,6 +246,8 @@ class MainWindow(forms.WPFWindow):
     def set_model(self, model, stats):
         self.model = model
         self.clip_cache = None
+        self.fill_rect = None
+        self.FillHandle.Visibility = Visibility.Collapsed
         self.adapter.build(model)
         ids = set(row.element_id for row in model.rows)
         ids.update(row.type_id for row in model.rows if row.type_id is not None)
@@ -265,26 +274,41 @@ class MainWindow(forms.WPFWindow):
     def open_picker(self):
         self.PickerFilter.Text = u""
         self.fill_picker()
-        self.PickerPopup.IsOpen = True
+        self.PickerPanel.Visibility = Visibility.Visible
         self.PickerFilter.Focus()
+
+    def close_picker(self):
+        self.PickerPanel.Visibility = Visibility.Collapsed
 
     def fill_picker(self):
         needle = (self.PickerFilter.Text or u"").strip().lower()
         self.PickerList.Items.Clear()
         self.picker_ids = []
+        current = self.model.schedule_id if self.model is not None else None
         for schedule_id, name in self.schedules:
             if needle and needle not in name.lower():
                 continue
             self.PickerList.Items.Add(name)
             self.picker_ids.append(schedule_id)
-        if self.picker_ids:
+            if schedule_id == current:
+                self.PickerList.SelectedIndex = len(self.picker_ids) - 1
+        if self.picker_ids and self.PickerList.SelectedIndex < 0:
             self.PickerList.SelectedIndex = 0
+        if self.PickerList.SelectedItem is not None:
+            self.PickerList.ScrollIntoView(self.PickerList.SelectedItem)
 
     def on_picker_open(self, sender, args):
-        if not self.schedules:
-            self.load_schedule_list()
-        else:
-            self.open_picker()
+        try:
+            if self.PickerPanel.Visibility == Visibility.Visible:
+                self.close_picker()
+            elif not self.schedules:
+                self.status(u"Listing schedules...")
+                self.load_schedule_list()
+            else:
+                self.open_picker()
+        except Exception:
+            self.report_error(u"Couldn't open the schedule list",
+                              traceback.format_exc())
 
     def on_picker_filter(self, sender, args):
         self.fill_picker()
@@ -294,7 +318,8 @@ class MainWindow(forms.WPFWindow):
             self.choose_schedule()
             args.Handled = True
         elif args.Key == Key.Escape:
-            self.PickerPopup.IsOpen = False
+            self.close_picker()
+            self.MainGrid.Focus()
             args.Handled = True
         elif args.Key == Key.Down and sender is self.PickerFilter:
             self.PickerList.Focus()
@@ -302,11 +327,15 @@ class MainWindow(forms.WPFWindow):
     def on_picker_choose(self, sender, args):
         self.choose_schedule()
 
+    def on_grid_mouse_down(self, sender, args):
+        if self.PickerPanel.Visibility == Visibility.Visible:
+            self.close_picker()
+
     def choose_schedule(self):
         index = self.PickerList.SelectedIndex
         if index < 0 or index >= len(self.picker_ids):
             return
-        self.PickerPopup.IsOpen = False
+        self.close_picker()
         schedule_id = self.picker_ids[index]
         if self.model is not None and schedule_id == self.model.schedule_id:
             return
@@ -339,6 +368,7 @@ class MainWindow(forms.WPFWindow):
             self.status(u"Locked: " + reason)
             return
         self.editing = True
+        self.FillHandle.Visibility = Visibility.Collapsed
 
     def on_cell_edit_ending(self, sender, args):
         self.editing = False
@@ -364,6 +394,7 @@ class MainWindow(forms.WPFWindow):
         if self.model.pending_parses():
             self.parse_timer.Stop()
             self.parse_timer.Start()
+        self.later(self.place_fill_handle, DispatcherPriority.Loaded)
 
     def update_pending(self):
         model = self.model
@@ -490,6 +521,170 @@ class MainWindow(forms.WPFWindow):
                 self.status(str(error))
 
         self.bridge.submit("show element", work, done)
+
+    # ----- fill handle (drag fill) ---------------------------------------------
+
+    def on_selection_changed(self, sender, args):
+        if self.fill_drag is not None:
+            return
+        self.later(self.update_fill_rect, DispatcherPriority.Loaded)
+
+    def on_grid_moved(self, sender, args):
+        self.later(self.place_fill_handle, DispatcherPriority.Loaded)
+
+    def update_fill_rect(self):
+        """Remember the selection's bounding rectangle, then place the handle."""
+        if self.model is None:
+            return
+        selected, _, _ = self.adapter.selection()
+        if not selected:
+            self.fill_rect = None
+        else:
+            self.fill_rect = (min(vr for vr, _ in selected),
+                              min(vc for _, vc in selected),
+                              max(vr for vr, _ in selected),
+                              max(vc for _, vc in selected))
+        self.place_fill_handle()
+
+    def _display_columns(self):
+        return sorted(self.MainGrid.Columns, key=lambda col: col.DisplayIndex)
+
+    def _cell_element(self, vr, vc):
+        """The DataGridCell at visible (vr, vc), or None if not on screen."""
+        grid = self.MainGrid
+        if vr < 0 or vr >= grid.Items.Count:
+            return None
+        columns = self._display_columns()
+        if vc < 0 or vc >= len(columns):
+            return None
+        row = grid.ItemContainerGenerator.ContainerFromIndex(vr)
+        if not isinstance(row, DataGridRow):
+            return None
+        content = columns[vc].GetCellContent(row)
+        node = content
+        while node is not None and not isinstance(node, DataGridCell):
+            node = VisualTreeHelper.GetParent(node)
+        return node
+
+    def place_fill_handle(self):
+        handle = self.FillHandle
+        rect = (self.fill_drag["target"] if self.fill_drag is not None
+                else self.fill_rect)
+        if (rect is None or self.model is None or self.busy or self.locked
+                or self.editing):
+            handle.Visibility = Visibility.Collapsed
+            return
+        cell = self._cell_element(rect[2], rect[3])
+        if cell is None or not cell.IsVisible:
+            handle.Visibility = Visibility.Collapsed
+            return
+        corner = cell.TranslatePoint(Point(cell.ActualWidth, cell.ActualHeight),
+                                     self.FillLayer)
+        if (corner.X < 0 or corner.Y < 0 or corner.X > self.FillLayer.ActualWidth
+                or corner.Y > self.FillLayer.ActualHeight):
+            handle.Visibility = Visibility.Collapsed
+            return
+        Canvas.SetLeft(handle, corner.X - 5)
+        Canvas.SetTop(handle, corner.Y - 5)
+        handle.Visibility = Visibility.Visible
+
+    def _cell_under_mouse(self, args):
+        """Visible (vr, vc) under the mouse, or None."""
+        grid = self.MainGrid
+        element = grid.InputHitTest(args.GetPosition(grid))
+        node = element
+        cell = None
+        while node is not None and not isinstance(node, DataGridRow):
+            if cell is None and isinstance(node, DataGridCell):
+                cell = node
+            try:
+                node = VisualTreeHelper.GetParent(node)
+            except Exception:
+                return None
+        if node is None or cell is None:
+            return None
+        return node.GetIndex(), cell.Column.DisplayIndex
+
+    def on_fill_down(self, sender, args):
+        if self.fill_rect is None or self.busy or self.locked:
+            return
+        self.close_picker()
+        self.fill_drag = {"source": self.fill_rect, "target": self.fill_rect}
+        self.FillHandle.CaptureMouse()
+        args.Handled = True
+
+    def on_fill_move(self, sender, args):
+        drag = self.fill_drag
+        if drag is None:
+            return
+        grid = self.MainGrid
+        y = args.GetPosition(grid).Y
+        viewer = self.adapter_scroll_viewer()
+        if viewer is not None:
+            if y > grid.ActualHeight - 12:
+                viewer.LineDown()
+            elif y < 30:
+                viewer.LineUp()
+        hit = self._cell_under_mouse(args)
+        if hit is None:
+            return
+        vr, vc = hit
+        top, left, bottom, right = drag["source"]
+        reach = {"down": vr - bottom, "up": top - vr,
+                 "right": vc - right, "left": left - vc}
+        direction = max(reach, key=lambda k: reach[k])
+        if reach[direction] <= 0:
+            target = drag["source"]
+        elif direction == "down":
+            target = (top, left, vr, right)
+        elif direction == "up":
+            target = (vr, left, bottom, right)
+        elif direction == "right":
+            target = (top, left, bottom, vc)
+        else:
+            target = (top, vc, bottom, right)
+        if target != drag["target"]:
+            drag["target"] = target
+            self.select_rect(target)
+            self.place_fill_handle()
+
+    def on_fill_up(self, sender, args):
+        drag = self.fill_drag
+        if drag is None:
+            return
+        self.FillHandle.ReleaseMouseCapture()
+        self.fill_drag = None
+        args.Handled = True
+        self.fill_rect = drag["target"]
+        if drag["target"] != drag["source"]:
+            vis_rows = self.adapter.visible_rows()
+            vis_cols = self.adapter.visible_cols()
+            self.after_change(self.model.fill_drag(drag["source"],
+                                                   drag["target"], vis_rows,
+                                                   vis_cols))
+        self.place_fill_handle()
+
+    def adapter_scroll_viewer(self):
+        node = self.MainGrid
+        stack = [node]
+        while stack:
+            node = stack.pop()
+            if isinstance(node, ScrollViewer):
+                return node
+            for i in range(VisualTreeHelper.GetChildrenCount(node)):
+                stack.append(VisualTreeHelper.GetChild(node, i))
+        return None
+
+    def select_rect(self, rect):
+        """Select the visible rectangle (used to preview a drag fill)."""
+        grid = self.MainGrid
+        columns = self._display_columns()
+        top, left, bottom, right = rect
+        grid.SelectedCells.Clear()
+        for vr in range(top, bottom + 1):
+            item = grid.Items[vr]
+            for vc in range(left, right + 1):
+                grid.SelectedCells.Add(DataGridCellInfo(item, columns[vc]))
 
     # ----- parsing typed lengths -----------------------------------------------
 
@@ -659,6 +854,24 @@ class MainWindow(forms.WPFWindow):
             self.locked = None
             self.hide_banner()
             self.update_buttons()
+
+    def on_schedule_activated(self, schedule_id, name):
+        """Revit made another editable schedule active: follow it."""
+        if self.busy or self.locked:
+            return
+        if self.model is not None and schedule_id == self.model.schedule_id:
+            return
+        if not any(sid == schedule_id for sid, _ in self.schedules):
+            self.schedules.append((schedule_id, name))
+            self.schedules.sort(key=lambda item: item[1].lower())
+        if self.model is not None and self.model.pending_count() > 0:
+            self.show_banner(
+                u"Revit is now showing '{0}'. Switch the editor to it? Your "
+                u"{1} would be discarded.".format(
+                    name, _plural(self.model.pending_count(), u"unsaved edit")),
+                action=(u"Switch", lambda: self.load_schedule(schedule_id)))
+            return
+        self.load_schedule(schedule_id)
 
     # ----- closing -------------------------------------------------------------
 

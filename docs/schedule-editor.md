@@ -2,7 +2,7 @@
 
 A pyRevit tool that opens a Revit schedule in an Excel-style grid beside the model. You can paste ranges from Excel, fill down, undo, then review and save everything as **one Revit undo step**. It works in workshared models: it saves what it can and explains anything it skips.
 
-Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 1.0.1.
+Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 1.1.0.
 
 ## Install
 
@@ -12,11 +12,11 @@ Then click pyRevit → **Reload**. After updating the files, always reload, beca
 
 ## Use
 
-1. Open a schedule, or select one in the Project Browser, and click **Schedule Editor**. You can also pick a schedule from the dropdown at any time.
+1. Open a schedule, or select one in the Project Browser, and click **Schedule Editor**. The editor follows Revit: switch to another schedule in Revit and it loads that one, asking first if you have unsaved edits. You can also pick any schedule from the dropdown (type to filter, Enter to open).
 2. Edit in the grid:
    - Type to replace a cell, or press F2 to edit it.
    - Ctrl+C / Ctrl+V copies and pastes, including to and from Excel.
-   - Ctrl+D fills down and Ctrl+R fills right.
+   - Ctrl+D fills down and Ctrl+R fills right. You can also drag the small square at the bottom-right corner of the selection, as in Excel, to repeat the selected values down, up, left or right.
    - Delete clears text cells.
    - Ctrl+Z / Ctrl+Y undo and redo.
 3. Click **Save & Update** (Ctrl+S). The review lists every change, conflict and skip before anything is written.

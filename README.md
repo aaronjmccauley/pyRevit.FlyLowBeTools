@@ -5,7 +5,7 @@ In-house pyRevit tools for Revit 2025 (pyRevit 6.4, IronPython 2.7), packaged as
 | Tool | Panel | What it does | Docs |
 | --- | --- | --- | --- |
 | Valet Lite (v2.2.0) | Library | Family browser: search office libraries with thumbnails, load only the types you need, place them or drag them into a view | [docs/valet-lite.md](docs/valet-lite.md) |
-| Schedule Editor (v1.0.1) | Schedules | Edit a schedule in an Excel-style grid (paste, fill down, undo) and save as one reviewed Revit undo step, safely in workshared models | [docs/schedule-editor.md](docs/schedule-editor.md) |
+| Schedule Editor (v1.1.0) | Schedules | Edit a schedule in an Excel-style grid (paste, fill down, undo) and save as one reviewed Revit undo step, safely in workshared models | [docs/schedule-editor.md](docs/schedule-editor.md) |
 
 ## Install
 

@@ -43,21 +43,6 @@
                     ToolTip="Review and write your edits to the model (Ctrl+S)."/>
         </Grid>
 
-        <!-- Schedule picker popup -->
-        <Popup x:Name="PickerPopup" DockPanel.Dock="Top" Height="0"
-               PlacementTarget="{Binding ElementName=PickerButton}" Placement="Bottom"
-               StaysOpen="False" AllowsTransparency="True">
-            <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}"
-                    BorderThickness="1" Padding="6" Width="440">
-                <DockPanel>
-                    <TextBox x:Name="PickerFilter" DockPanel.Dock="Top" Margin="0,0,0,6"
-                             TextChanged="on_picker_filter" PreviewKeyDown="on_picker_key"/>
-                    <ListBox x:Name="PickerList" Height="380" BorderThickness="0"
-                             MouseDoubleClick="on_picker_choose" PreviewKeyDown="on_picker_key"/>
-                </DockPanel>
-            </Border>
-        </Popup>
-
         <!-- Banner -->
         <Border x:Name="Banner" DockPanel.Dock="Top" Visibility="Collapsed"
                 Background="{DynamicResource BannerInfo}" CornerRadius="3"
@@ -106,10 +91,37 @@
                       BeginningEdit="on_beginning_edit"
                       CellEditEnding="on_cell_edit_ending"
                       PreviewKeyDown="on_grid_key"
+                      PreviewMouseDown="on_grid_mouse_down"
                       MouseDoubleClick="on_grid_double_click"/>
+            <!-- Fill handle (Excel-style drag fill), drawn over the grid -->
+            <Canvas x:Name="FillLayer" ClipToBounds="True">
+                <Border x:Name="FillHandle" Width="9" Height="9" Cursor="Cross"
+                        Visibility="Collapsed"
+                        Background="{DynamicResource Accent}"
+                        BorderBrush="{DynamicResource Panel}" BorderThickness="1"
+                        ToolTip="Drag to fill"
+                        MouseLeftButtonDown="on_fill_down"
+                        MouseMove="on_fill_move"
+                        MouseLeftButtonUp="on_fill_up"/>
+            </Canvas>
             <TextBlock x:Name="EmptyText" HorizontalAlignment="Center" VerticalAlignment="Center"
-                       Style="{DynamicResource Muted}" FontSize="14"
+                       Style="{DynamicResource Muted}" FontSize="14" IsHitTestVisible="False"
                        Text="Loading..."/>
+            <!-- Schedule picker, drawn inside the window (WPF popups can fail
+                 to show in windows owned by Revit) -->
+            <Border x:Name="PickerPanel" Visibility="Collapsed" Panel.ZIndex="10"
+                    HorizontalAlignment="Left" VerticalAlignment="Top" Width="440"
+                    Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Accent}"
+                    BorderThickness="1" Padding="6">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Margin="2,0,0,4" Style="{DynamicResource Muted}"
+                               Text="Type to filter, Enter to open, Esc to close"/>
+                    <TextBox x:Name="PickerFilter" DockPanel.Dock="Top" Margin="0,0,0,6"
+                             TextChanged="on_picker_filter" PreviewKeyDown="on_picker_key"/>
+                    <ListBox x:Name="PickerList" MaxHeight="420" BorderThickness="0"
+                             MouseDoubleClick="on_picker_choose" PreviewKeyDown="on_picker_key"/>
+                </DockPanel>
+            </Border>
         </Grid>
     </DockPanel>
 </Window>
