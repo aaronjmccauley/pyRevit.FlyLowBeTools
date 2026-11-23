@@ -58,7 +58,7 @@ class GridAdapter(object):
                                        DynamicResourceExtension(brush_key)))
             if state in ("locked", "left"):
                 trigger.Setters.Add(Setter(Control.ForegroundProperty,
-                                           DynamicResourceExtension("FgMuted")))
+                                           DynamicResourceExtension("FgLocked")))
             if state == "invalid":
                 trigger.Setters.Add(Setter(
                     Control.BorderBrushProperty,
@@ -66,7 +66,7 @@ class GridAdapter(object):
             style.Triggers.Add(trigger)
         if locked_column:
             style.Setters.Add(Setter(Control.ForegroundProperty,
-                                     DynamicResourceExtension("FgMuted")))
+                                     DynamicResourceExtension("FgLocked")))
         # Selection wins over state tints so the user can see what's selected.
         selected = Trigger()
         selected.Property = DataGridCell.IsSelectedProperty

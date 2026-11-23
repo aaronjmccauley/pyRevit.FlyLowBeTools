@@ -661,7 +661,7 @@ class MainWindow(forms.WPFWindow):
             vis_cols = self.adapter.visible_cols()
             self.after_change(self.model.fill_drag(drag["source"],
                                                    drag["target"], vis_rows,
-                                                   vis_cols))
+                                                   vis_cols, invert=_ctrl()))
         self.place_fill_handle()
 
     def adapter_scroll_viewer(self):

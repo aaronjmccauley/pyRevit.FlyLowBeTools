@@ -6,7 +6,8 @@ from System.Diagnostics import Stopwatch
 
 from Autodesk.Revit.DB import (
     BuiltInCategory, CheckoutStatus, FilteredElementCollector,
-    ScheduleFieldType, ScheduleSortOrder, ViewSchedule, WorksharingUtils,
+    ScheduleFieldType, ScheduleSortOrder, SectionType, ViewSchedule,
+    WorksharingUtils,
 )
 import clr
 from System import String
@@ -132,6 +133,53 @@ def _read_cell(doc, resolver, element, type_element, row_in_group, column):
     return Cell(raw, text, kind, lock)
 
 
+MAX_KEY_COLUMNS = 6
+
+
+def _norm(text):
+    return u" ".join((text or u"").split())
+
+
+def _fill_from_schedule_text(schedule, definition, columns, rows):
+    """Show calculated and related-element values as the schedule does.
+
+    The API can't map schedule rows to elements, so each body row is matched
+    to an element by the text of its editable columns. A value is filled in
+    only when every body row with that key shows the same values, so an
+    ambiguous match never shows another element's value. Itemized schedules
+    only. Returns the number of rows filled.
+    """
+    display = [c for c, col in enumerate(columns) if col.lock_reason]
+    if not display or not definition.IsItemized:
+        return 0
+    keys = [c for c, col in enumerate(columns) if not col.lock_reason
+            and col.kind in (V.KIND_STRING, V.KIND_INTEGER)]
+    if not keys:
+        keys = [c for c, col in enumerate(columns) if not col.lock_reason
+                and col.kind == V.KIND_DOUBLE]
+    keys = keys[:MAX_KEY_COLUMNS]
+    if not keys:
+        return 0
+    body = schedule.GetTableData().GetSectionData(SectionType.Body)
+    if body.NumberOfColumns != len(columns):
+        return 0
+    text = schedule.GetCellText
+    options = {}
+    for r in range(body.FirstRowNumber, body.LastRowNumber + 1):
+        key = tuple(_norm(text(SectionType.Body, r, c)) for c in keys)
+        shown = tuple(text(SectionType.Body, r, c) for c in display)
+        options.setdefault(key, set()).add(shown)
+    filled = 0
+    for row in rows:
+        key = tuple(_norm(row.cells[c].text) for c in keys)
+        found = options.get(key)
+        if found and len(found) == 1:
+            for c, value in zip(display, next(iter(found))):
+                row.cells[c].text = value
+            filled += 1
+    return filled
+
+
 def read_schedule(doc, schedule_id):
     """Read a schedule into a TableModel. Returns (model, stats dict)."""
     clock = Stopwatch.StartNew()
@@ -167,6 +215,11 @@ def read_schedule(doc, schedule_id):
         rows.append(Row(eid_value(element.Id), element.UniqueId, type_value,
                         cells, owner, in_group))
 
+    try:
+        shown = _fill_from_schedule_text(schedule, definition, columns, rows)
+    except Exception:
+        shown = 0
+
     # Follow the schedule's own sort and grouping fields where visible.
     sort_fields = []
     for i in range(definition.GetSortGroupFieldCount()):
@@ -182,7 +235,7 @@ def read_schedule(doc, schedule_id):
     model = TableModel(columns, rows, schedule.Name, schedule_id)
     stats = {"rows": len(rows), "columns": len(columns),
              "ms": int(clock.Elapsed.TotalMilliseconds),
-             "itemized": definition.IsItemized}
+             "itemized": definition.IsItemized, "display_filled": shown}
     return model, stats
 
 

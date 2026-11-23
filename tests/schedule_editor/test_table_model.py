@@ -315,3 +315,79 @@ def test_saveable_states(state):
     m.set_text(0, 0, u"A")
     m.edits[(0, 0)].state = state
     assert len(m.save_items()) == 1
+
+
+# ----- fill series (Excel rules) -------------------------------------------------
+
+def _col(m, c, rows):
+    return [m.cell_text(r, c) for r in rows]
+
+
+def test_series_text_number_counts_up_from_one_cell():
+    m = make_model()  # Mark column holds D-0 .. D-3
+    m.fill_drag((0, 0, 0, 0), (0, 0, 3, 0), IDENTITY_ROWS, IDENTITY_COLS)
+    assert _col(m, 0, range(4)) == [u"D-0", u"D-1", u"D-2", u"D-3"]
+    m.set_text(0, 0, u"D-101")
+    m.fill_drag((0, 0, 0, 0), (0, 0, 3, 0), IDENTITY_ROWS, IDENTITY_COLS)
+    assert _col(m, 0, range(4)) == [u"D-101", u"D-102", u"D-103", u"D-104"]
+
+
+def test_series_keeps_leading_zeros_and_counts_down_when_filling_up():
+    m = make_model()
+    m.set_text(3, 0, u"A-007")
+    m.fill_drag((3, 0, 3, 0), (0, 0, 3, 0), IDENTITY_ROWS, IDENTITY_COLS)
+    assert _col(m, 0, range(4)) == [u"A-004", u"A-005", u"A-006", u"A-007"]
+
+
+def test_series_two_integers_continue_their_step():
+    m = make_model()  # Count column holds 0, 1, 2, 3
+    m.set_text(0, 1, u"10")
+    m.set_text(1, 1, u"15")
+    m.fill_drag((0, 1, 1, 1), (0, 1, 3, 1), IDENTITY_ROWS, IDENTITY_COLS)
+    assert _col(m, 1, range(4)) == [u"10", u"15", u"20", u"25"]
+    assert m.edits[(3, 1)].raw == 25
+
+
+def test_series_single_number_copies_unless_ctrl():
+    m = make_model()
+    m.set_text(0, 1, u"5")
+    m.fill_drag((0, 1, 0, 1), (0, 1, 2, 1), IDENTITY_ROWS, IDENTITY_COLS)
+    assert _col(m, 1, range(3)) == [u"5", u"5", u"5"]
+    m.fill_drag((0, 1, 0, 1), (0, 1, 2, 1), IDENTITY_ROWS, IDENTITY_COLS,
+                invert=True)
+    assert _col(m, 1, range(3)) == [u"5", u"6", u"7"]
+
+
+def test_series_ctrl_copies_text_numbers():
+    m = make_model()
+    m.fill_drag((0, 0, 0, 0), (0, 0, 2, 0), IDENTITY_ROWS, IDENTITY_COLS,
+                invert=True)
+    assert _col(m, 0, range(3)) == [u"D-0", u"D-0", u"D-0"]
+
+
+def test_series_uneven_steps_and_plain_text_repeat():
+    m = make_model()
+    m.set_text(0, 1, u"1")
+    m.set_text(1, 1, u"2")
+    m.set_text(2, 1, u"4")
+    m.fill_drag((0, 1, 2, 1), (0, 1, 3, 1), IDENTITY_ROWS, IDENTITY_COLS)
+    assert m.cell_text(3, 1) == u"1"
+    m.fill_drag((0, 4, 0, 4), (0, 4, 3, 4), IDENTITY_ROWS, IDENTITY_COLS)
+    assert not any(k[1] == 4 for k in m.edits)  # "T" copied = unchanged
+
+
+def test_series_horizontal_lines_are_independent():
+    m = make_model()
+    # Fill Mark right into Count: one line per row, single text cell.
+    result = m.fill_drag((0, 0, 1, 0), (0, 0, 1, 1), IDENTITY_ROWS,
+                         IDENTITY_COLS)
+    assert m.cell_text(0, 1) == u"D-1" and m.edits[(0, 1)].state == INVALID
+    assert result.counts["changed"] == 2
+
+
+def test_series_lengths_copy():
+    m = make_model()
+    m.set_text(0, 3, u"x")  # pending double edits are copied as text
+    m.edits.clear()
+    m.fill_drag((0, 3, 0, 3), (0, 3, 2, 3), IDENTITY_ROWS, IDENTITY_COLS)
+    assert not m.edits  # same value copied: no change

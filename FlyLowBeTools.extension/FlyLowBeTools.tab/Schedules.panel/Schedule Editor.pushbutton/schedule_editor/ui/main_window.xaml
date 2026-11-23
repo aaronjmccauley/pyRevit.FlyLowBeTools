@@ -99,7 +99,7 @@
                         Visibility="Collapsed"
                         Background="{DynamicResource Accent}"
                         BorderBrush="{DynamicResource Panel}" BorderThickness="1"
-                        ToolTip="Drag to fill"
+                        ToolTip="Drag to fill (hold Ctrl when releasing to switch between copy and series)"
                         MouseLeftButtonDown="on_fill_down"
                         MouseMove="on_fill_move"
                         MouseLeftButtonUp="on_fill_up"/>
