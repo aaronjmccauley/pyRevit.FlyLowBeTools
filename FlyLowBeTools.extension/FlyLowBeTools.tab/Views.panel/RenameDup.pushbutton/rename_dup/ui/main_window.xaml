@@ -1,0 +1,385 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Rename&amp;Dup"
+        Width="1180" Height="780" MinWidth="900" MinHeight="560"
+        WindowStartupLocation="CenterScreen"
+        ShowInTaskbar="False"
+        FontFamily="Segoe UI" FontSize="12"
+        Background="{DynamicResource Bg}"
+        Foreground="{DynamicResource Fg}">
+    <Window.Resources>
+        <Style x:Key="ListGrid" TargetType="DataGrid">
+            <Setter Property="Background" Value="{DynamicResource Panel}"/>
+            <Setter Property="RowBackground" Value="{DynamicResource Panel}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Border}"/>
+            <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource GridLine}"/>
+            <Setter Property="GridLinesVisibility" Value="Horizontal"/>
+            <Setter Property="HeadersVisibility" Value="Column"/>
+            <Setter Property="AutoGenerateColumns" Value="False"/>
+            <Setter Property="CanUserAddRows" Value="False"/>
+            <Setter Property="CanUserDeleteRows" Value="False"/>
+            <Setter Property="CanUserResizeRows" Value="False"/>
+            <Setter Property="CanUserReorderColumns" Value="False"/>
+            <Setter Property="SelectionUnit" Value="FullRow"/>
+            <Setter Property="SelectionMode" Value="Extended"/>
+            <Setter Property="RowHeight" Value="24"/>
+            <Setter Property="EnableRowVirtualization" Value="True"/>
+            <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True"/>
+            <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/>
+        </Style>
+        <Style x:Key="ListCell" TargetType="DataGridCell">
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="4,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="DataGridCell">
+                        <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource Selection}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <!-- Preview rows take the standard state colours (palette.STATE_MEANINGS) -->
+        <Style x:Key="PreviewRow" TargetType="DataGridRow">
+            <Setter Property="ToolTip" Value="{Binding Message}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Message}" Value="">
+                    <Setter Property="ToolTip" Value="{x:Null}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="invalid">
+                    <Setter Property="Background" Value="{DynamicResource StateInvalid}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="conflict">
+                    <Setter Property="Background" Value="{DynamicResource StateConflict}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="skipped">
+                    <Setter Property="Background" Value="{DynamicResource StateSkipped}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="owned">
+                    <Setter Property="Background" Value="{DynamicResource StateOwned}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="unchanged">
+                    <Setter Property="Foreground" Value="{DynamicResource FgMuted}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="12,10,12,22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Top bar: mode and copies -->
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10">
+            <TextBlock Text="Mode" Style="{DynamicResource Label}"/>
+            <RadioButton x:Name="ModeDuplicate" Content="Duplicate" GroupName="Mode"
+                         Style="{DynamicResource Segment}" IsChecked="True"
+                         ToolTip="Make copies of the ticked items and name the copies with the rules below."/>
+            <RadioButton x:Name="ModeRename" Content="Rename only" GroupName="Mode"
+                         Style="{DynamicResource Segment}"
+                         ToolTip="Rename the ticked items themselves. Nothing is copied."/>
+            <StackPanel x:Name="CopiesPanel" Orientation="Horizontal" Margin="24,0,0,0">
+                <TextBlock Text="Copies of each" Style="{DynamicResource Label}"/>
+                <TextBox x:Name="CopiesBox" Width="44" Text="1" HorizontalContentAlignment="Center"
+                         ToolTip="How many copies to make of every ticked item (1 to 50). Use {#} in a rule to number them."/>
+            </StackPanel>
+        </StackPanel>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="340" MinWidth="240"/>
+                <ColumnDefinition Width="10"/>
+                <ColumnDefinition Width="*" MinWidth="480"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Items -->
+            <Border Grid.Column="0" Style="{DynamicResource Section}">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="Items" Style="{DynamicResource Heading}"/>
+                    <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <TextBox x:Name="FilterBox"
+                                 ToolTip="Show only items whose name contains this text."/>
+                        <TextBlock x:Name="FilterHint" Text="Filter by name" Margin="8,0,0,0"
+                                   VerticalAlignment="Center" IsHitTestVisible="False"
+                                   Style="{DynamicResource Muted}"/>
+                    </Grid>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <CheckBox x:Name="TickedOnly" DockPanel.Dock="Right" Content="Ticked only"
+                                  Margin="10,0,0,0"
+                                  ToolTip="Hide everything that isn't ticked."/>
+                        <ComboBox x:Name="KindFilter" SelectedIndex="0"
+                                  ToolTip="Show one kind of item.">
+                            <ComboBoxItem Content="All kinds" Tag="all"/>
+                            <ComboBoxItem Content="Views" Tag="view"/>
+                            <ComboBoxItem Content="Sheets" Tag="sheet"/>
+                            <ComboBoxItem Content="Legends" Tag="legend"/>
+                            <ComboBoxItem Content="Schedules" Tag="schedule"/>
+                        </ComboBox>
+                    </DockPanel>
+                    <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                        <Button x:Name="TickAllButton" Content="Tick shown" Style="{DynamicResource FlatButton}"
+                                ToolTip="Tick every item in the list as it's filtered now."/>
+                        <Button x:Name="UntickAllButton" Content="Untick shown" Style="{DynamicResource FlatButton}"
+                                ToolTip="Untick every item in the list as it's filtered now."/>
+                        <TextBlock x:Name="ItemsCount" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                   Style="{DynamicResource Muted}"/>
+                    </DockPanel>
+                    <DataGrid x:Name="ItemsGrid" Style="{StaticResource ListGrid}"
+                              CellStyle="{StaticResource ListCell}" IsReadOnly="False"
+                              ToolTip="Tick what to work on. Select several rows and press Space to tick or untick them together.">
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Width="28" CanUserSort="False" IsReadOnly="True">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding Checked, UpdateSourceTrigger=PropertyChanged}"
+                                                  HorizontalAlignment="Center" Focusable="False"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*" IsReadOnly="True"/>
+                            <DataGridTextColumn Header="Type" Binding="{Binding Type}" Width="Auto" IsReadOnly="True"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </Border>
+
+            <!-- Right side: options, rename rules, preview -->
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- Duplicate options: only the kinds that are ticked -->
+                <Border x:Name="OptionsSection" Grid.Row="0" Style="{DynamicResource Section}" Margin="0,0,0,10">
+                    <StackPanel>
+                        <TextBlock Text="Duplicate options" Style="{DynamicResource Heading}"/>
+                        <TextBlock x:Name="OptionsHint" Style="{DynamicResource Muted}"
+                                   Text="Tick items on the left to see their options."/>
+                        <StackPanel x:Name="ViewOptions" Orientation="Horizontal" Margin="0,2,0,4">
+                            <TextBlock Text="Views" Width="90" Style="{DynamicResource Label}"/>
+                            <RadioButton x:Name="ViewDup" Content="Duplicate" GroupName="ViewOpt"
+                                         ToolTip="Copy the view only. Model elements show; annotation and detailing aren't copied."/>
+                            <RadioButton x:Name="ViewDetail" Content="With Detailing" GroupName="ViewOpt"
+                                         ToolTip="Copy the view with its tags, dimensions, text and detail lines."/>
+                            <RadioButton x:Name="ViewDep" Content="As Dependent" GroupName="ViewOpt"
+                                         ToolTip="Make dependent views that follow the original's settings. Not available for every view type; rows that can't are skipped."/>
+                        </StackPanel>
+                        <StackPanel x:Name="SheetOptions" Orientation="Horizontal" Margin="0,2,0,0">
+                            <TextBlock Text="Sheets" Width="90" Style="{DynamicResource Label}"/>
+                            <RadioButton x:Name="SheetEmpty" Content="Empty sheet" GroupName="SheetOpt"
+                                         ToolTip="New sheet with the same title block and nothing on it."/>
+                            <RadioButton x:Name="SheetDetail" Content="With sheet detailing" GroupName="SheetOpt"
+                                         ToolTip="New sheet with the title block plus any lines, text and legends drawn on the sheet."/>
+                            <TextBlock Text="Placed views" Margin="10,0,6,0" Style="{DynamicResource Label}"/>
+                            <ComboBox x:Name="SheetViews" Width="150"
+                                      ToolTip="Also copy the views placed on each sheet. Copying views always copies the sheet's detailing too (Revit rule). Legends and schedules aren't copied; the new sheet shows the same ones.">
+                                <ComboBoxItem Content="Don't copy" Tag="none"/>
+                                <ComboBoxItem Content="Duplicate" Tag="duplicate"/>
+                                <ComboBoxItem Content="With Detailing" Tag="detailing"/>
+                                <ComboBoxItem Content="As Dependent" Tag="dependent"/>
+                            </ComboBox>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Rename rules -->
+                <Border Grid.Row="1" Style="{DynamicResource Section}" Margin="0,0,0,10">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,8">
+                            <TextBlock Text="Rename" Style="{DynamicResource Heading}" Margin="0,0,14,0"
+                                       VerticalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton x:Name="TabViews" Content="Views" GroupName="RuleTab"
+                                             Style="{DynamicResource Segment}"
+                                             ToolTip="Naming rules for views, legends and schedules."/>
+                                <RadioButton x:Name="TabNumber" Content="Sheet number" GroupName="RuleTab"
+                                             Style="{DynamicResource Segment}"
+                                             ToolTip="Naming rules for sheet numbers. Numbers must be unique, so a taken number is changed automatically (see 'If taken')."/>
+                                <RadioButton x:Name="TabName" Content="Sheet name" GroupName="RuleTab"
+                                             Style="{DynamicResource Segment}"
+                                             ToolTip="Naming rules for sheet names."/>
+                                <RadioButton x:Name="TabPlaced" Content="Views on sheets" GroupName="RuleTab"
+                                             Style="{DynamicResource Segment}"
+                                             ToolTip="Naming rules for the views copied with each sheet. In these rules, {number} and {sheetname} mean the NEW sheet."/>
+                            </StackPanel>
+                        </DockPanel>
+
+                        <StackPanel x:Name="PlacedSamePanel" Orientation="Horizontal" Margin="0,0,0,8">
+                            <CheckBox x:Name="PlacedSame" Content="Use the same suffix as the sheet name"
+                                      ToolTip="Copied views get the sheet name's suffix added to their own names. Untick to give them their own rules."/>
+                        </StackPanel>
+
+                        <Grid x:Name="RuleFields">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="70"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="70"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Prefix" Style="{DynamicResource Label}"/>
+                            <TextBox x:Name="PrefixBox" Grid.Row="0" Grid.Column="1" Margin="0,0,12,6"
+                                     ToolTip="Added to the start of every new name. Tokens work here, e.g. {level} - "/>
+                            <TextBlock Grid.Row="0" Grid.Column="2" Text="Suffix" Style="{DynamicResource Label}"/>
+                            <TextBox x:Name="SuffixBox" Grid.Row="0" Grid.Column="3" Margin="0,0,12,6"
+                                     ToolTip="Added to the end of every new name, e.g.  - Option B  or  - {#}"/>
+
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Find" Style="{DynamicResource Label}"/>
+                            <TextBox x:Name="FindBox" Grid.Row="1" Grid.Column="1" Margin="0,0,12,6"
+                                     ToolTip="Text to look for in each name. Leave empty to skip find and replace."/>
+                            <TextBlock Grid.Row="1" Grid.Column="2" Text="Replace" Style="{DynamicResource Label}"/>
+                            <TextBox x:Name="ReplaceBox" Grid.Row="1" Grid.Column="3" Margin="0,0,12,6"
+                                     ToolTip="What to put in its place. Leave empty to delete the found text. Tokens work here."/>
+                            <CheckBox x:Name="MatchCase" Grid.Row="1" Grid.Column="4" Content="Match case"
+                                      Margin="0,0,0,6"
+                                      ToolTip="Only find text with exactly the same capitals."/>
+
+                            <CheckBox x:Name="FullRename" Grid.Row="2" Grid.Column="0" Content="Full"
+                                      VerticalAlignment="Center" Margin="0,0,0,6"
+                                      ToolTip="Replace the whole name with the pattern on the right. {name} brings back the original name."/>
+                            <TextBox x:Name="PatternBox" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="3"
+                                     Margin="0,0,12,6"
+                                     ToolTip="The new name, built from text and tokens, e.g.  {level} - Furniture Plan - {#}"/>
+                            <Grid Grid.Row="2" Grid.Column="4" Width="150" Margin="0,0,0,6">
+                                <ComboBox x:Name="TokenPicker"
+                                          ToolTip="Insert a token where the cursor is in the last box you typed in. Tokens are replaced with each item's own value.">
+                                    <ComboBoxItem Content="{}{name}  original name" Tag="{}{name}"/>
+                                    <ComboBoxItem Content="{}{#}  counter" Tag="{}{#}"/>
+                                    <ComboBoxItem Content="{}{level}  view's level" Tag="{}{level}"/>
+                                    <ComboBoxItem Content="{}{number}  sheet number" Tag="{}{number}"/>
+                                    <ComboBoxItem Content="{}{sheetname}  sheet name" Tag="{}{sheetname}"/>
+                                    <ComboBoxItem Content="{}{template}  view template" Tag="{}{template}"/>
+                                    <ComboBoxItem Content="{}{param:...}  any parameter" Tag="{}{param:}"/>
+                                </ComboBox>
+                                <TextBlock x:Name="TokenHint" Text="Insert token" Margin="8,0,0,0"
+                                           VerticalAlignment="Center" IsHitTestVisible="False"
+                                           Style="{DynamicResource Muted}"/>
+                            </Grid>
+
+                            <StackPanel Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="5" Orientation="Horizontal">
+                                <TextBlock Text="Case" Style="{DynamicResource Label}" Width="64"/>
+                                <ComboBox x:Name="CaseBox" Width="110" Margin="0,0,16,0"
+                                          ToolTip="Change the capitals of the finished name. Title capitalises the first letter of each word and leaves the rest alone.">
+                                    <ComboBoxItem Content="Keep" Tag="keep"/>
+                                    <ComboBoxItem Content="UPPER" Tag="upper"/>
+                                    <ComboBoxItem Content="Title" Tag="title"/>
+                                    <ComboBoxItem Content="lower" Tag="lower"/>
+                                </ComboBox>
+                                <CheckBox x:Name="StripCopy" Content="Remove &quot; Copy 1&quot;" Margin="0,0,16,0"
+                                          ToolTip="Drop the ' Copy 1' that Revit adds to copied names before the other rules run."/>
+                                <StackPanel x:Name="NumberModePanel" Orientation="Horizontal">
+                                    <TextBlock Text="If taken" Style="{DynamicResource Label}"/>
+                                    <ComboBox x:Name="NumberMode" Width="170"
+                                              ToolTip="Sheet numbers must be unique. When a number is already used, this picks the next free one.">
+                                        <ComboBoxItem Content="Add a letter (A101a)" Tag="letter"/>
+                                        <ComboBoxItem Content="Add a point (A101.1)" Tag="point"/>
+                                        <ComboBoxItem Content="Next number (A102)" Tag="next"/>
+                                    </ComboBox>
+                                </StackPanel>
+                            </StackPanel>
+                        </Grid>
+
+                        <DockPanel Margin="0,8,0,0">
+                            <Button x:Name="AdvancedButton" DockPanel.Dock="Left" Content="Advanced &#x25B8;"
+                                    Style="{DynamicResource FlatButton}" Margin="-8,0,8,0"
+                                    ToolTip="Counter settings and regular expressions."/>
+                            <TextBlock Style="{DynamicResource Muted}" VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis"
+                                       Text="Rules run in order: remove Copy, find and replace, prefix and suffix, case."/>
+                        </DockPanel>
+                        <StackPanel x:Name="AdvancedPanel" Orientation="Horizontal" Margin="0,6,0,0"
+                                    Visibility="Collapsed">
+                            <TextBlock Text="Counter {#}: start" Style="{DynamicResource Label}"/>
+                            <TextBox x:Name="CounterStart" Width="50" Margin="0,0,10,0"
+                                     ToolTip="The first number the counter gives."/>
+                            <TextBlock Text="step" Style="{DynamicResource Label}"/>
+                            <TextBox x:Name="CounterStep" Width="40" Margin="0,0,10,0"
+                                     ToolTip="How much the counter goes up each time."/>
+                            <TextBlock Text="digits" Style="{DynamicResource Label}"/>
+                            <TextBox x:Name="CounterPad" Width="40" Margin="0,0,20,0"
+                                     ToolTip="Pad with zeros to this many digits: 3 gives 001, 002 ..."/>
+                            <CheckBox x:Name="RegexBox" Content="Find uses regular expressions"
+                                      ToolTip="Treat Find as a regular expression. Use \1, \2 in Replace for captured groups. An invalid pattern shows in the preview."/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Preview -->
+                <Border Grid.Row="2" Style="{DynamicResource Section}">
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                            <TextBlock Text="Preview" Style="{DynamicResource Heading}" Margin="0"
+                                       VerticalAlignment="Center"/>
+                            <StackPanel x:Name="OverridePanel" Orientation="Horizontal" HorizontalAlignment="Right">
+                                <TextBlock Text="Selected rows" Style="{DynamicResource Label}"/>
+                                <ComboBox x:Name="OverrideBox" Width="160"
+                                          ToolTip="Give the selected view rows a different duplicate option from the rest of the batch.">
+                                    <ComboBoxItem Content="Use batch option" Tag=""/>
+                                    <ComboBoxItem Content="Duplicate" Tag="duplicate"/>
+                                    <ComboBoxItem Content="With Detailing" Tag="detailing"/>
+                                    <ComboBoxItem Content="As Dependent" Tag="dependent"/>
+                                </ComboBox>
+                            </StackPanel>
+                        </DockPanel>
+                        <Grid>
+                            <DataGrid x:Name="PreviewGrid" Style="{StaticResource ListGrid}"
+                                      CellStyle="{StaticResource ListCell}"
+                                      RowStyle="{StaticResource PreviewRow}" IsReadOnly="True">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Type" Binding="{Binding Kind}" Width="120"/>
+                                    <DataGridTextColumn Header="Original" Binding="{Binding Original}" Width="*"/>
+                                    <DataGridTextColumn Header="New" Binding="{Binding New}" Width="*" FontWeight="SemiBold"/>
+                                    <DataGridTextColumn Header="Option" Binding="{Binding Option}" Width="Auto"/>
+                                    <DataGridTextColumn Header="Status" Binding="{Binding StatusText}" Width="90"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <TextBlock x:Name="PreviewEmpty" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Style="{DynamicResource Muted}" IsHitTestVisible="False"
+                                       Text="Tick items on the left to preview their new names."/>
+                        </Grid>
+                    </DockPanel>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- Bottom bar -->
+        <DockPanel Grid.Row="2" Margin="0,10,0,0">
+            <Button x:Name="RunButton" DockPanel.Dock="Right" Content="Duplicate"
+                    Style="{DynamicResource AccentButton}" Margin="0" MinWidth="120"
+                    ToolTip="Make the changes. The whole batch is one Revit undo step (Ctrl+Z)."/>
+            <Button x:Name="CancelButton" DockPanel.Dock="Right" Content="Cancel" IsCancel="True"
+                    ToolTip="Close without changing anything (Esc)."/>
+            <Button x:Name="FixButton" DockPanel.Dock="Right" Content="Fix name clashes" Margin="0,0,16,0"
+                    ToolTip="Add (2), (3) ... to names that clash, so every new name is unique."/>
+            <TextBlock x:Name="SummaryText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+
+        <TextBlock Text="Fly Low, Be Cool"
+                   Foreground="{DynamicResource Tagline}"
+                   FontSize="10"
+                   HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                   Margin="0,0,0,-18"
+                   IsHitTestVisible="False"
+                   Grid.RowSpan="99" Grid.ColumnSpan="99"/>
+    </Grid>
+</Window>
