@@ -35,6 +35,22 @@ Why two values: one magenta can't read well on both ribbons. Each value clears 3
 - **Neutral UI.** The accent for buttons, selection and focus is the existing blue (`Accent`), not magenta.
 - **State colours keep one meaning everywhere** (see `palette.STATE_MEANINGS`): edited, locked, owned by another user, invalid, conflict, pending, skipped, left. Reuse them; don't give a state colour a new meaning in a new tool.
 
+### Shared theme code
+
+`flylow_ui.theme` does the window setup in one call, so new tools don't copy it:
+
+```python
+from flylow_ui import theme
+theme.load_styles(window)                 # shared control styles (flylow_ui/styles.xaml)
+theme.apply(window, theme.revit_theme())  # palette brushes, title bar, tooltip timing
+```
+
+`styles.xaml` holds no colour values; every brush comes from the palette. Because the styles are merged after the window's XAML loads, refer to them with `DynamicResource`, not `StaticResource`.
+
+### Tooltips
+
+Give every option and input a short, plain tooltip (one or two sentences, an example where it helps). `theme.apply` sets the timing for the whole window: tooltips appear after about 1 second (`TOOLTIP_DELAY_MS`), so they don't pop up while the mouse is just passing, and stay for 20 seconds.
+
 ## 4. The tagline
 
 Every **main window** carries "Fly Low, Be Cool" in small text, bottom-right corner. Not on dialogs, prompts, error messages or the review/confirm windows.
@@ -72,3 +88,4 @@ If a window has keyboard shortcuts, people should never have to guess them.
 - [ ] No magenta anywhere else
 - [ ] State colours used with their standard meaning
 - [ ] Shortcuts shown in a bottom-left hint and a "?" list
+- [ ] Window set up with `flylow_ui.theme`; tooltips on every option and input

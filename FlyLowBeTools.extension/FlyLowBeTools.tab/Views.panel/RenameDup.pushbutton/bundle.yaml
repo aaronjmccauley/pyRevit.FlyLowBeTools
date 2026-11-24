@@ -1,0 +1,8 @@
+title: Rename&Dup
+tooltip: >-
+  Duplicate views, sheets, legends and schedules and rename them in one go:
+  prefix, suffix, find and replace, or a full rename with tokens and a
+  counter. A live preview flags name clashes before anything changes, and
+  the whole batch is one Revit undo step. Select items in the Project
+  Browser first to have them ticked.
+author: Aaron McCauley
