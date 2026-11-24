@@ -1,6 +1,8 @@
 # UI standards
 
-Every FlyLowBeTools tool should look like part of one toolbar. These rules apply to every **new** tool. Existing tools (Schedule Master, Valet Lite) get brought in line later.
+Every FlyLowBeTools tool should look like part of one toolbar. These rules apply to **every pyRevit tool**, new and existing. When a change touches a tool that doesn't meet them yet, bring it in line in the same piece of work.
+
+Known gap: Valet Lite keeps its own window palette; apart from the tagline magenta, its colours don't come from `flylow_ui.palette` yet.
 
 The colours live in one file: [`FlyLowBeTools.extension/lib/flylow_ui/palette.py`](../FlyLowBeTools.extension/lib/flylow_ui/palette.py). Import from it; never retype a hex value in a tool.
 
@@ -48,6 +50,7 @@ Every **main window** carries "Fly Low, Be Cool" in small text, bottom-right cor
            Grid.RowSpan="99" Grid.ColumnSpan="99"/>
 ```
 
+- If the window ends in a status bar, dock the tagline as the bar's right-most item instead (Schedule Master, Valet Lite), so status text can never run under it.
 - Use `palette.TAGLINE` if the text is set from code.
 - Full opacity only (fading it drops it below the text contrast minimum).
 - It must never cover a control or the status bar text; add bottom padding if it would.
@@ -61,7 +64,7 @@ If a window has keyboard shortcuts, people should never have to guess them.
 - **Search boxes say how to reach them** in their placeholder when typing anywhere focuses them ("Type anywhere to search").
 - Keep the hint text in a pure-Python module so tests can check it (Schedule Master: `schedule_master/hints.py`).
 
-## Checklist for a new tool
+## Checklist (new tools, and existing tools when touched)
 
 - [ ] Imports colours from `flylow_ui.palette`; no hex values in the tool
 - [ ] `icon.png` and `icon.dark.png`, monochrome magenta, 96 × 96 px

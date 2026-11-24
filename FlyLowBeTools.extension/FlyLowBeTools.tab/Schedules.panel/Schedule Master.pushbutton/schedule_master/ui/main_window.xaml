@@ -66,6 +66,11 @@
 
         <!-- Status bar -->
         <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0" LastChildFill="True">
+            <!-- House tagline, bottom-right (docs/ui-standards.md section 4).
+                 Docked first so status text can never run under it. -->
+            <TextBlock DockPanel.Dock="Right" Text="Fly Low, Be Cool" FontSize="10"
+                       Foreground="{DynamicResource Tagline}" Margin="16,0,0,0"
+                       VerticalAlignment="Bottom" IsHitTestVisible="False"/>
             <!-- Keyboard hint for what's selected; "?" lists every shortcut -->
             <Border x:Name="HelpMark" DockPanel.Dock="Left" Width="16" Height="16" CornerRadius="8"
                     BorderThickness="1" BorderBrush="{DynamicResource FgMuted}" Margin="0,0,6,0"

@@ -28,6 +28,8 @@
     <SolidColorBrush x:Key="StateSkipped" Color="#4A2F1C"/>
     <SolidColorBrush x:Key="StateLeft" Color="#333333"/>
     <SolidColorBrush x:Key="StateDeleted" Color="#3D2A30"/>
+    <!-- Defaults only; theme.apply() replaces every brush from flylow_ui.palette -->
+    <SolidColorBrush x:Key="Tagline" Color="#FF5CD6"/>
     <SolidColorBrush x:Key="InvalidBorder" Color="#E5534B"/>
 
     <!-- Buttons -->
