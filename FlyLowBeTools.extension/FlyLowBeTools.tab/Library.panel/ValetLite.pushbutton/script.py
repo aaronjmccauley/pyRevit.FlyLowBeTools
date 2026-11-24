@@ -4,21 +4,23 @@ family libraries with thumbnails, then load only the types you need, place
 them, or drag them straight into a view.
 
 Click: open the browser (or bring it to the front if it is already open).
-Shift-click: settings (library folders, indexes, light/dark theme).
+Shift-click: settings (library folders, skipped folders, indexes, theme).
 
 The button's hover tooltip, author and version text live in bundle.yaml next
 to this file. When you bump VERSION below, bump it there too.
 
-Single-file pyRevit pushbutton script (IronPython 2.7, the pyRevit default).
+pyRevit pushbutton script (IronPython 2.7, the pyRevit default) plus
+valet_folders.py, the pure-Python folder-skipping rules (unit-tested).
 Nothing is installed. Per-library indexes and thumbnails are cached in
 %APPDATA%\\ValetLite.
 """
 __title__ = "Valet\nLite"
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 __persistentengine__ = True   # the window stays open, so the engine must stay alive
 
 import os
 import re
+import sys
 import struct
 import hashlib
 import threading
@@ -39,11 +41,21 @@ from System.Diagnostics import Process
 from System.IO import DirectoryInfo, EnumerationOptions, File
 from System.Text import UTF8Encoding
 from System.Windows import SystemParameters, WindowState, WindowStartupLocation
-from System.Windows.Controls import ScrollViewer
-from System.Windows.Input import Key, MouseButtonState
+from System.Windows.Controls import CheckBox, ScrollViewer, TextBox, TreeViewItem
+from System.Windows.Input import Key, Keyboard, MouseButtonState
 from System.Windows.Media import ColorConverter, SolidColorBrush, VisualTreeHelper
 from System.Windows.Media.Imaging import BitmapImage, BitmapCacheOption
 from System.Windows.Threading import DispatcherPriority, DispatcherTimer
+from System.Windows import Visibility
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+from flylow_ui import palette as house  # noqa: E402  (extension lib/, on every bundle's path)
+from valet_folders import (  # noqa: E402
+    FolderFilter, format_excluded, lib_key, norm_rel, parse_excluded,
+    split_rules, walk,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -92,6 +104,39 @@ def get_libraries():
 def set_libraries(libs):
     cfg.libraries = "|".join(libs)    # "|" can't appear in Windows paths
     save_cfg()
+
+
+# Folder skipping (see valet_folders.py). Ticked-off folders are per library;
+# the "named" and "containing" rules apply to every library.
+def get_excluded():
+    return parse_excluded(cfg.get_option("exclude_folders", "") or "")
+
+
+def set_excluded(excluded):
+    cfg.exclude_folders = format_excluded(excluded)
+    save_cfg()
+
+
+def get_rule_text(name):
+    return cfg.get_option(name, "") or ""
+
+
+def set_rule_text(name, text):
+    setattr(cfg, name, text or "")
+    save_cfg()
+
+
+def folder_filter(lib, excluded=None, named=None, containing=None):
+    """The FolderFilter for one library from saved settings (or the texts
+    given, while Settings is being edited)."""
+    if excluded is None:
+        excluded = get_excluded()
+    if named is None:
+        named = get_rule_text("skip_named")
+    if containing is None:
+        containing = get_rule_text("skip_containing")
+    return FolderFilter(excluded.get(lib_key(lib), ()), split_rules(named),
+                        split_rules(containing))
 
 
 def lib_display(lib):
@@ -298,22 +343,40 @@ def write_index(lib, recs):
     File.Delete(tmp)
 
 
-def list_library(lib):
-    """One directory walk returning (rfa path, mtime) pairs and the image files
-    (for sidecar thumbnails). .NET returns dates with the listing, so this
-    avoids a separate network round trip per file."""
+def _flat_options():
     opts = EnumerationOptions()
-    opts.RecurseSubdirectories = True
+    opts.RecurseSubdirectories = False
     opts.IgnoreInaccessible = True
+    return opts
+
+
+def list_subdirs(path):
+    """[(full path, name)] of a folder's subfolders, sorted by name."""
+    found = [(d.FullName, d.Name) for d in DirectoryInfo(path).EnumerateDirectories("*", _flat_options())]
+    return sorted(found, key=lambda d: d[1].lower())
+
+
+def list_library(lib, filt=None):
+    """Walk a library returning (rfa path, mtime) pairs and the image files
+    (for sidecar thumbnails). Skipped folders are never opened. .NET returns
+    dates with the listing, so this avoids a separate network round trip per
+    file."""
+    filt = filt or FolderFilter()
+    opts = _flat_options()   # IgnoreInaccessible skips folders we may not open
+    if not DirectoryInfo(lib).Exists:
+        raise IOError(u"folder not found")
     rfas = []
     images = {}
-    for fi in DirectoryInfo(lib).EnumerateFiles("*", opts):
-        low = fi.Name.lower()
-        if low.endswith(".rfa"):
-            if not BACKUP_RE.search(low):
-                rfas.append((fi.FullName, int(fi.LastWriteTimeUtc.Ticks // 10000000)))
-        elif low.endswith(IMG_EXTS):
-            images[fi.FullName.lower()] = fi.FullName
+    # strict: any other read error (drive offline) stops the scan, so the
+    # index isn't emptied
+    for path, _ in walk(lib, list_subdirs, filt, strict=True):
+        for fi in DirectoryInfo(path).EnumerateFiles("*", opts):
+            low = fi.Name.lower()
+            if low.endswith(".rfa"):
+                if not BACKUP_RE.search(low):
+                    rfas.append((fi.FullName, int(fi.LastWriteTimeUtc.Ticks // 10000000)))
+            elif low.endswith(IMG_EXTS):
+                images[fi.FullName.lower()] = fi.FullName
     return rfas, images
 
 
@@ -367,10 +430,11 @@ class LibraryScanner(object):
     """Background thread: finds new/changed/deleted families, reads only those,
     checkpoints the index as it goes, and feeds results to the window."""
 
-    def __init__(self, window, libs, known):
+    def __init__(self, window, libs, known, filters=None):
         self.win = window
         self.libs = list(libs)
         self.known = known
+        self.filters = filters or {}
         self.alive = True
         t = threading.Thread(target=self._run)
         t.daemon = True
@@ -400,7 +464,7 @@ class LibraryScanner(object):
     def _scan(self, lib):
         name = lib_display(lib)
         self._status(u"{}: checking for changes...".format(name))
-        rfas, images = list_library(lib)
+        rfas, images = list_library(lib, self.filters.get(lib))
         recs = dict((r["path"], r) for r in self.known.get(lib, []))
         seen = set()
         todo = []
@@ -756,6 +820,10 @@ PALETTES = {
     },
 }
 
+# The house tagline magenta (docs/ui-standards.md); the only magenta here.
+for _name in PALETTES:
+    PALETTES[_name]["Tagline"] = house.MAGENTA[_name]
+
 _BRUSHES = {}   # palette name -> {key: brush}
 CURRENT = {"palette": "light"}
 
@@ -982,6 +1050,56 @@ THEME_STYLES = """
         </Trigger>
       </Style.Triggers>
     </Style>
+    <Style TargetType="CheckBox">
+      <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style TargetType="TreeView">
+      <Setter Property="Background" Value="{DynamicResource CtrlBg}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource CtrlBorder}"/>
+      <Setter Property="Padding" Value="4"/>
+    </Style>
+    <Style TargetType="TreeViewItem">
+      <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TreeViewItem">
+            <StackPanel>
+              <DockPanel Margin="0,1">
+                <ToggleButton x:Name="Expander" DockPanel.Dock="Left" Width="16" Height="16"
+                              Focusable="False" ClickMode="Press"
+                              IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}}">
+                  <ToggleButton.Template>
+                    <ControlTemplate TargetType="ToggleButton">
+                      <Border Background="Transparent">
+                        <Path x:Name="Arrow" Data="M 5 3 L 10 8 L 5 13 Z" Fill="{DynamicResource SubFg}"
+                              HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      </Border>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                          <Setter TargetName="Arrow" Property="Data" Value="M 3 5 L 13 5 L 8 10 Z"/>
+                        </Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </ToggleButton.Template>
+                </ToggleButton>
+                <ContentPresenter ContentSource="Header" VerticalAlignment="Center"/>
+              </DockPanel>
+              <ItemsPresenter x:Name="ItemsHost" Margin="16,0,0,0" Visibility="Collapsed"/>
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsExpanded" Value="True">
+                <Setter TargetName="ItemsHost" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="HasItems" Value="False">
+                <Setter TargetName="Expander" Property="Visibility" Value="Hidden"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
 """
 
 
@@ -1098,8 +1216,13 @@ MAIN_XAML = """
       <ComboBox x:Name="lib_cb" DockPanel.Dock="Right" Width="200" Margin="6,0,0,0" SelectionChanged="lib_changed"/>
       <ComboBox x:Name="cat_cb" DockPanel.Dock="Right" Width="200" Margin="6,0,0,0" SelectionChanged="filter_changed"/>
       <TextBlock Text="Search:" VerticalAlignment="Center" Margin="0,0,6,0"/>
-      <TextBox x:Name="search_tb" TextChanged="search_changed" KeyDown="search_keydown"
-               VerticalContentAlignment="Center" Height="26"/>
+      <Grid>
+        <TextBox x:Name="search_tb" TextChanged="search_changed" KeyDown="search_keydown"
+                 VerticalContentAlignment="Center" Height="26"
+                 ToolTip="Matches name, category, folder, OmniClass and type names. Esc clears; Enter loads and places."/>
+        <TextBlock x:Name="search_hint" Text="Type anywhere to search" Margin="6,0,0,0"
+                   VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource SubFg}"/>
+      </Grid>
     </DockPanel>
 
     <Grid Grid.Row="1">
@@ -1172,6 +1295,9 @@ MAIN_XAML = """
     </Grid>
 
     <DockPanel Grid.Row="2" Margin="0,8,0,0">
+      <!-- House tagline, bottom-right (docs/ui-standards.md section 4) -->
+      <TextBlock DockPanel.Dock="Right" Text="Fly Low, Be Cool" FontSize="10" Margin="16,0,0,0"
+                 Foreground="{DynamicResource Tagline}" VerticalAlignment="Bottom" IsHitTestVisible="False"/>
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="10,0,0,0">
         <TextBlock Text="Size" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource SubFg}"/>
         <Slider x:Name="size_sl" Width="140" Minimum="64" Maximum="256" SmallChange="8" LargeChange="32"
@@ -1222,6 +1348,8 @@ class ValetWindow(forms.WPFWindow):
         self.loader.decode_width = self.tile_size
         self.size_sl.Value = self.tile_size
         self.Closed += self._on_closed
+        self.PreviewTextInput += self._type_to_search
+        self.PreviewKeyDown += self._window_keydown
         self.restore_geometry()
         self.load_libraries()
         self._ready = True
@@ -1253,14 +1381,18 @@ class ValetWindow(forms.WPFWindow):
         self.libs = get_libraries()
         self.lib_items = {}
         known = {}
+        filters = {}
+        excluded = get_excluded()
         for lib in self.libs:
+            filt = folder_filter(lib, excluded)
+            filters[lib] = filt
             recs = read_index(lib)
-            known[lib] = recs
-            self._merge(lib, recs)
+            known[lib] = recs   # the scan drops skipped folders from the index
+            self._merge(lib, [r for r in recs if not filt.hides(r["folder"])])
         self._refresh_lib_combo()
         self._refresh_categories()
         if self.libs:
-            self.scanner = LibraryScanner(self, self.libs, known)
+            self.scanner = LibraryScanner(self, self.libs, known, filters)
         else:
             self.scan_status = 'No libraries yet. Click "Settings..." to add one.'
         self._update_status()
@@ -1387,6 +1519,7 @@ class ValetWindow(forms.WPFWindow):
 
     # events: search + filters ---------------------------------------------
     def search_changed(self, sender, args):
+        self.search_hint.Visibility = Visibility.Collapsed if self.search_tb.Text else Visibility.Visible
         if self._ready:
             self.schedule_filter(keep_scroll=False)
 
@@ -1433,6 +1566,26 @@ class ValetWindow(forms.WPFWindow):
         if self.tile_size != self.loader.decode_width:
             self.loader.decode_width = self.tile_size
             self.loader.reload_all()
+
+    def _type_to_search(self, sender, args):
+        """Typing while the window is active goes to the search box, unless
+        the focus is already in a text box."""
+        text = args.Text
+        if not text or ord(text[0]) < 32:   # Enter, Esc, Backspace, Tab...
+            return
+        if isinstance(Keyboard.FocusedElement, TextBox):
+            return
+        self.search_tb.Focus()
+        self.search_tb.Text = (self.search_tb.Text or u"") + text
+        self.search_tb.CaretIndex = len(self.search_tb.Text)
+        args.Handled = True
+
+    def _window_keydown(self, sender, args):
+        """Esc anywhere clears the search."""
+        if args.Key == Key.Escape and self.search_tb.Text:
+            self.search_tb.Text = ""
+            self.search_tb.Focus()
+            args.Handled = True
 
     def search_keydown(self, sender, args):
         if args.Key == Key.Escape:
@@ -1652,7 +1805,7 @@ class ValetWindow(forms.WPFWindow):
 SETTINGS_XAML = """
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Valet Lite - Settings" Width="680" Height="420" MinWidth="500" MinHeight="300"
+        Title="Valet Lite - Settings" Width="940" Height="580" MinWidth="700" MinHeight="420"
         WindowStartupLocation="CenterScreen" ShowInTaskbar="False"
         Background="{DynamicResource WinBg}" Foreground="{DynamicResource Fg}">
   <Window.Resources>
@@ -1664,8 +1817,6 @@ SETTINGS_XAML = """
       <ComboBox x:Name="theme_cb" Width="160" SelectionChanged="theme_changed"/>
       <TextBlock x:Name="theme_tb" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource SubFg}"/>
     </DockPanel>
-    <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"
-               Text="Folders Valet Lite browses (subfolders included). Each library keeps its own index; changes are picked up in the background whenever Valet Lite opens."/>
     <TextBlock x:Name="status_tb" DockPanel.Dock="Bottom" Foreground="{DynamicResource SubFg}" Margin="0,6,0,0" TextWrapping="Wrap"/>
     <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
       <Button Content="Add folder..." Width="100" Margin="0,0,6,0" Click="add_click"/>
@@ -1673,7 +1824,45 @@ SETTINGS_XAML = """
       <Button Content="Rebuild index" Width="110" Margin="0,0,6,0" Click="rebuild_click"/>
       <Button Content="Close" Width="70" Click="close_click" IsCancel="True"/>
     </StackPanel>
-    <ListBox x:Name="libs_lb" Style="{StaticResource PlainList}" ItemContainerStyle="{StaticResource PlainItem}"/>
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="12"/>
+        <ColumnDefinition Width="*"/>
+      </Grid.ColumnDefinitions>
+      <DockPanel Grid.Column="0">
+        <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"
+                   Text="Libraries Valet Lite browses (subfolders included). Each keeps its own index; changes are picked up in the background whenever Valet Lite opens."/>
+        <ListBox x:Name="libs_lb" Style="{StaticResource PlainList}" ItemContainerStyle="{StaticResource PlainItem}"
+                 SelectionChanged="lib_selected"/>
+      </DockPanel>
+      <DockPanel Grid.Column="2">
+        <TextBlock x:Name="tree_title" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"
+                   Text="Pick a library to choose which of its folders to skip."/>
+        <Grid DockPanel.Dock="Bottom" Margin="0,8,0,0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*"/>
+          </Grid.ColumnDefinitions>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
+          <TextBlock Grid.Row="0" Text="Skip folders named:" VerticalAlignment="Center" Margin="0,0,8,4"/>
+          <TextBox x:Name="named_tb" Grid.Row="0" Grid.Column="1" Height="24" Margin="0,0,0,4"
+                   VerticalContentAlignment="Center" TextChanged="rules_typed" LostFocus="rules_commit"
+                   ToolTip="Whole folder names, separated by commas. Example: Archive, Superseded"/>
+          <TextBlock Grid.Row="1" Text="Skip folders containing:" VerticalAlignment="Center" Margin="0,0,8,4"/>
+          <TextBox x:Name="containing_tb" Grid.Row="1" Grid.Column="1" Height="24" Margin="0,0,0,4"
+                   VerticalContentAlignment="Center" TextChanged="rules_typed" LostFocus="rules_commit"
+                   ToolTip="Text anywhere in a folder name, separated by commas. Example: old (skips _old and Old Families)"/>
+          <TextBlock Grid.Row="2" Grid.ColumnSpan="2" TextWrapping="Wrap" Foreground="{DynamicResource SubFg}"
+                     Text="Both rules apply to every library, at any depth, ignoring case. Skipped folders are never scanned."/>
+        </Grid>
+        <TreeView x:Name="folders_tv"/>
+      </DockPanel>
+    </Grid>
   </DockPanel>
 </Window>
 """
@@ -1688,11 +1877,19 @@ class SettingsWindow(forms.WPFWindow):
         self.libs = get_libraries()
         self.changed = False
         self._loading = True
+        self._quiet = False      # set while code ticks the folder boxes
+        self._tree_lib = None
+        self.excluded = get_excluded()
         self.theme_cb.ItemsSource = THEMES
         self.theme_cb.SelectedItem = get_theme()
+        self.named_tb.Text = get_rule_text("skip_named")
+        self.containing_tb.Text = get_rule_text("skip_containing")
         self._loading = False
         self._show_theme()
         self._refresh()
+        if self.libs:
+            self.libs_lb.SelectedIndex = 0
+        self.Closing += self._on_closing
 
     def _show_theme(self):
         name = apply_theme(self)
@@ -1712,6 +1909,124 @@ class SettingsWindow(forms.WPFWindow):
     def _refresh(self):
         self.libs_lb.ItemsSource = list(self.libs)
 
+    # skipped folders ------------------------------------------------------
+    def _filter(self):
+        return folder_filter(self._tree_lib, self.excluded, self.named_tb.Text,
+                             self.containing_tb.Text)
+
+    def lib_selected(self, sender, args):
+        self._build_tree(self.libs_lb.SelectedItem)
+
+    def _build_tree(self, lib):
+        self.folders_tv.Items.Clear()
+        self._tree_lib = lib
+        if not lib:
+            self.tree_title.Text = u"Pick a library to choose which of its folders to skip."
+            return
+        self.tree_title.Text = (u"Folders in {}. Untick a folder to skip it and everything inside it."
+                                .format(lib_display(lib)))
+        try:
+            subdirs = list_subdirs(lib)
+        except Exception as ex:
+            self.tree_title.Text = u"Can't open {}: {}".format(lib, ex)
+            return
+        for full, name in subdirs:
+            self.folders_tv.Items.Add(self._make_item(full, name, name))
+        self._sync()
+
+    def _make_item(self, full, name, rel):
+        """A folder row: a checkbox (ticked = browsed), children loaded when
+        it's first expanded so big network libraries open quickly."""
+        box = CheckBox()
+        box.Content = name
+        box.Tag = rel
+        box.Checked += self._box_toggled
+        box.Unchecked += self._box_toggled
+        item = TreeViewItem()
+        item.Header = box
+        item.Tag = full
+        item.Items.Add(u"Loading...")
+        item.Expanded += self._item_expanded
+        return item
+
+    def _item_expanded(self, sender, args):
+        item = args.OriginalSource   # Expanded bubbles up from nested items
+        if not isinstance(item, TreeViewItem) or item.Items.Count != 1 or \
+                isinstance(item.Items[0], TreeViewItem):
+            return
+        rel = item.Header.Tag
+        item.Items.Clear()
+        try:
+            subdirs = list_subdirs(item.Tag)
+        except Exception:
+            subdirs = []
+        for full, name in subdirs:
+            item.Items.Add(self._make_item(full, name, rel + u"\\" + name))
+        self._sync_items(item.Items, self._filter(), self._filter().hides(rel))
+
+    def _sync(self):
+        if self._tree_lib:
+            self._sync_items(self.folders_tv.Items, self._filter(), False)
+
+    def _sync_items(self, items, filt, parent_skipped):
+        """Show each folder's state: ticked (browsed), unticked (skipped), or
+        greyed when a name rule or a skipped parent decides it."""
+        for item in items:
+            if not isinstance(item, TreeViewItem):
+                continue
+            box = item.Header
+            rel = box.Tag
+            rule = filt.rule_for(rel.split(u"\\")[-1])
+            ticked_off = norm_rel(rel) in filt.excluded
+            skipped = parent_skipped or ticked_off or bool(rule)
+            self._quiet = True
+            try:
+                box.IsChecked = not skipped
+            finally:
+                self._quiet = False
+            box.IsEnabled = not (parent_skipped or rule)
+            if rule:
+                box.ToolTip = u"Skipped: the name {}.".format(rule)
+            elif parent_skipped:
+                box.ToolTip = u"Skipped with the folder above it."
+            else:
+                box.ToolTip = None
+            self._sync_items(item.Items, filt, skipped)
+
+    def _box_toggled(self, sender, args):
+        if self._quiet or not self._tree_lib:
+            return
+        key = lib_key(self._tree_lib)
+        rel = norm_rel(sender.Tag)
+        folders = self.excluded.setdefault(key, set())
+        if sender.IsChecked:
+            folders.discard(rel)
+        else:
+            folders.add(rel)
+        if not folders:
+            del self.excluded[key]
+        set_excluded(self.excluded)
+        self.changed = True
+        self._sync()
+        n = len(self.excluded.get(key, ()))
+        self.status_tb.Text = (u"{} folder(s) ticked off in {}. The browser updates when you close Settings."
+                               .format(n, lib_display(self._tree_lib)))
+
+    def rules_typed(self, sender, args):
+        if not self._loading:
+            self._sync()   # preview the rules in the tree as you type
+
+    def rules_commit(self, sender=None, args=None):
+        named, containing = self.named_tb.Text or u"", self.containing_tb.Text or u""
+        if named != get_rule_text("skip_named") or containing != get_rule_text("skip_containing"):
+            set_rule_text("skip_named", named)
+            set_rule_text("skip_containing", containing)
+            self.changed = True
+            self.status_tb.Text = u"Folder rules saved. The browser updates when you close Settings."
+
+    def _on_closing(self, sender, args):
+        self.rules_commit()
+
     def add_click(self, sender, args):
         folder = forms.pick_folder(title="Add a family library folder")
         if folder and folder not in self.libs:
@@ -1726,6 +2041,8 @@ class SettingsWindow(forms.WPFWindow):
         if sel:
             self.libs.remove(sel)
             set_libraries(self.libs)
+            if self.excluded.pop(lib_key(sel), None) is not None:
+                set_excluded(self.excluded)
             self.changed = True
             self._refresh()
 

@@ -27,7 +27,8 @@ ICON_COLORS = {
     "icon.dark.png": MAGENTA["dark"],
 }
 
-# Window palettes, taken from Schedule Editor v1.2.0 (the baseline).
+# Window palettes, taken from Schedule Master (then Schedule Editor) v1.2.0,
+# the baseline.
 # Keys are WPF brush resource names. "Tagline" is the only magenta key.
 PALETTES = {
     "dark": {
@@ -43,6 +44,7 @@ PALETTES = {
         "StateOwned": "#3A2F45", "StateInvalid": "#5A2326",
         "StateConflict": "#55441B", "StatePending": "#26364A",
         "StateSkipped": "#4A2F1C", "StateLeft": "#333333",
+        "StateDeleted": "#3D2A30",
         "InvalidBorder": "#E5534B",
         "Tagline": MAGENTA["dark"],
     },
@@ -59,6 +61,7 @@ PALETTES = {
         "StateOwned": "#EFE6F7", "StateInvalid": "#FBE0E0",
         "StateConflict": "#FBEFCF", "StatePending": "#E8F0FA",
         "StateSkipped": "#FBE6D6", "StateLeft": "#EEEEEE",
+        "StateDeleted": "#F4E3E8",
         "InvalidBorder": "#D1242F",
         "Tagline": MAGENTA["light"],
     },
@@ -75,6 +78,7 @@ STATE_MEANINGS = {
     "StatePending": "queued, waiting on Revit",
     "StateSkipped": "save skipped this item",
     "StateLeft": "no longer in the source (e.g. left the schedule)",
+    "StateDeleted": "marked for deletion, not yet saved (shown struck through)",
 }
 
 # Reference backgrounds for contrast checks in tests.
