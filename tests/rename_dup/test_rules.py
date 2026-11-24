@@ -143,3 +143,36 @@ def test_uses_counter():
     assert R.uses_counter(R.make_rules(suffix=u" {#}"))
     assert not R.uses_counter(R.make_rules(pattern=u"{#}"))
     assert R.uses_counter(R.make_rules(full=True, pattern=u"{#}"))
+
+
+@pytest.mark.parametrize("n,text", [(1, u"A"), (26, u"Z"), (27, u"AA"),
+                                    (28, u"AB"), (702, u"ZZ"),
+                                    (703, u"AAA")])
+def test_letters(n, text):
+    assert R.letters(n) == text
+
+
+def counter(**kw):
+    c = dict(R.DEFAULT_COUNTER)
+    c.update(kw)
+    return c
+
+
+def test_counter_text_styles():
+    assert R.counter_text(counter(pad=2), 2) == (u"03", None)
+    assert R.counter_text(counter(style="upper"), 2) == (u"C", None)
+    assert R.counter_text(counter(style="lower", start=26), 1) == \
+        (u"aa", None)
+    assert R.counter_text(counter(style="list", list=u"Existing, Demo ,New"),
+                          1) == (u"Demo", None)
+
+
+def test_counter_text_errors():
+    assert R.counter_text(counter(style="upper", start=0), 0)[1]
+    assert R.counter_text(counter(style="list", list=u" , "), 0)[1]
+    text, err = R.counter_text(counter(style="list", list=u"A, B"), 2)
+    assert text is None and u"2 values" in err
+
+
+def test_counter_list_parsing():
+    assert R.counter_list(u" Existing ,, New, ") == [u"Existing", u"New"]

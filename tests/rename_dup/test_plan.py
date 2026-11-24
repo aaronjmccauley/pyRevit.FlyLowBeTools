@@ -301,3 +301,107 @@ def test_summary_counts():
     counts = plan.summary(rows)
     assert counts["ok"] == 1 and counts["owned"] == 1
     assert counts["runnable"]
+
+
+# ----- counter styles, groups, typed names --------------------------------------
+
+def test_letter_counter_across_copies():
+    items = [view(1, u"Plan")]
+    s = settings(copies=3, views={"prefix": u"OPT {#} "})
+    s["counter"]["style"] = "upper"
+    rows = plan.build(items, s, existing(items))
+    assert [r["new"] for r in rows] == [u"OPT A Plan", u"OPT B Plan",
+                                        u"OPT C Plan"]
+
+
+def test_list_counter_too_short_is_invalid_only_where_used():
+    items = [view(1, u"Plan")]
+    s = settings(copies=3, views={"suffix": u" {#}"})
+    s["counter"].update(style="list", list=u"Existing, New")
+    rows = plan.build(items, s, existing(items))
+    assert [r["status"] for r in rows] == ["ok", "ok", "invalid"]
+    assert u"has 2 values" in rows[2]["message"]
+    # Not using {#}: the short list doesn't matter.
+    s["rules"]["views"]["suffix"] = u" x"
+    rows = plan.build(items, s, existing(items), fix=True)
+    assert all(r["status"] == "ok" for r in rows)
+
+
+def group(**rule_changes):
+    g = {"name": u"G", "rules": S.defaults()["rules"],
+         "sheet_views_same": True}
+    for rule_set, changes in rule_changes.items():
+        g["rules"][rule_set].update(changes)
+    return g
+
+
+def test_rows_assigned_to_group_use_its_rules():
+    items = [view(1, u"Plan")]
+    s = settings(copies=3, views={"prefix": u"OPT A "})
+    groups = [group(views={"prefix": u"OPT B "}),
+              group(views={"prefix": u"OPT C "})]
+    rows = plan.build(items, s, existing(items), groups=groups,
+                      assign={u"1:2": 1, u"1:3": 2})
+    assert [r["new"] for r in rows] == [u"OPT A Plan", u"OPT B Plan",
+                                        u"OPT C Plan"]
+    assert [r["rule_group"] for r in rows] == [0, 1, 2]
+    assert plan.summary(rows)["runnable"]
+
+
+def test_unknown_group_number_falls_back_to_main():
+    items = [view(1, u"Plan")]
+    rows = plan.build(items, settings(views={"suffix": u" B"}),
+                      existing(items), assign={u"1:1": 7})
+    assert rows[0]["new"] == u"Plan B" and rows[0]["rule_group"] == 0
+
+
+def test_sheet_group_and_children_follow_parent():
+    items = [sheet(10, u"A101", u"Plans", [view(5, u"Level 1")])]
+    s = settings(copies=2, sheet_views="duplicate",
+                 sheet_name={"suffix": u" - A"})
+    groups = [group(sheet_name={"suffix": u" - B"})]
+    rows = plan.build(items, s, existing(items), groups=groups,
+                      assign={u"10:2": 1})
+    assert [r["new"] for r in rows] == [
+        u"A101a - Plans - A", u"Level 1 - A",
+        u"A101b - Plans - B", u"Level 1 - B"]
+    assert rows[3]["rule_group"] == 1
+
+
+def test_child_can_have_its_own_group():
+    items = [sheet(10, u"A101", u"Plans", [view(5, u"Level 1")])]
+    s = settings(sheet_views="duplicate", sheet_name={"suffix": u" - A"})
+    g = group()
+    g["sheet_views_same"] = False
+    g["rules"]["sheet_views"]["suffix"] = u" (enlarged)"
+    rows = plan.build(items, s, existing(items), groups=[g],
+                      assign={u"10:1:v5": 1})
+    assert rows[1]["new"] == u"Level 1 (enlarged)"
+
+
+def test_typed_name_replaces_rules_and_is_checked():
+    items = [view(1, u"Plan"), view(2, u"RCP")]
+    s = settings(views={"suffix": u" B"})
+    rows = plan.build(items, s, existing(items), manual={u"2:1": u"Special"})
+    assert rows[1]["new"] == u"Special"
+    assert rows[1]["manual"] and rows[1]["rule_name"] == u"RCP B"
+    assert rows[1]["status"] == "ok"
+    rows = plan.build(items, s, existing(items), manual={u"2:1": u"Plan B"})
+    assert rows[1]["status"] == "conflict"
+    rows = plan.build(items, s, existing(items), manual={u"2:1": u"A:B"})
+    assert rows[1]["status"] == "invalid"
+
+
+def test_typed_name_hides_rule_errors():
+    items = [view(1, u"Plan")]
+    s = settings(views={"full": True, "pattern": u"{nope}"})
+    rows = plan.build(items, s, existing(items), manual={u"1:1": u"Fine"})
+    assert rows[0]["status"] == "ok"
+
+
+def test_typed_name_on_copied_view():
+    items = [sheet(10, u"A101", u"Plans", [view(5, u"Level 1")])]
+    s = settings(sheet_views="duplicate", sheet_name={"suffix": u" - A"})
+    rows = plan.build(items, s, existing(items),
+                      manual={u"10:1:v5": u"Level 1 Enlarged"})
+    assert rows[1]["new"] == u"Level 1 Enlarged"

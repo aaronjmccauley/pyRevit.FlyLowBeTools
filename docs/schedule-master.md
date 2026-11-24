@@ -89,7 +89,7 @@ python3 -m pytest
 ```
 
 ```bash
-python3 dev/make_icons.py
+python3 dev/make_schedule_master_icon.py
 ```
 
 ## Known limits (v1)

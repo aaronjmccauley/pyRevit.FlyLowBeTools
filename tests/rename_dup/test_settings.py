@@ -25,7 +25,8 @@ def test_bad_values_fall_back():
     assert s["copies"] == 1
     assert s["view_option"] == "duplicate"
     assert s["number_mode"] == "letter"
-    assert s["counter"] == {"start": 1, "step": 1, "pad": 6}
+    assert s["counter"] == {"start": 1, "step": 1, "pad": 6,
+                            "style": "number", "list": u""}
     assert s["rules"]["views"]["case"] == "keep"
     assert s["rules"]["views"]["suffix"] == u""
     assert s["rules"]["views"]["regex"] is True
@@ -39,3 +40,11 @@ def test_copies_clamped():
 def test_unknown_keys_ignored():
     s = S.clean({"surprise": 1, "rules": {"other": {}}})
     assert "surprise" not in s and "other" not in s["rules"]
+
+
+def test_counter_style_and_list_kept():
+    s = S.clean({"counter": {"style": "list", "list": u"Existing, New"}})
+    assert s["counter"]["style"] == "list"
+    assert s["counter"]["list"] == u"Existing, New"
+    assert S.clean({"counter": {"style": "roman"}})["counter"]["style"] == \
+        "number"

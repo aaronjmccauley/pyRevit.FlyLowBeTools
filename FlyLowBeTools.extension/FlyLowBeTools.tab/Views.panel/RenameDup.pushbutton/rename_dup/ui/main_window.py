@@ -6,6 +6,7 @@ Modal: the window only plans. When the user clicks Run it closes with
 flylow_rename.plan; this module moves values between the controls, the
 settings dict and the preview.
 """
+import copy
 import os
 import traceback
 
@@ -13,6 +14,7 @@ import clr
 from System import Action, Boolean, String, TimeSpan
 from System.Data import DataTable
 from System.Windows import RoutedEventHandler, Visibility
+from System.Windows.Controls import DataGridEditAction
 from System.Windows.Controls.Primitives import ButtonBase
 from System.Windows.Input import Key
 from System.Windows.Interop import WindowInteropHelper
@@ -99,6 +101,13 @@ class MainWindow(forms.WPFWindow):
         self.items = []
         self.active_rules = "views"
         self.last_box = self.PatternBox
+        # Rule groups for this session. Group 0 (Main) lives in
+        # self.settings and is remembered; extra groups are not.
+        self.groups = []          # [{"name", "rules", "sheet_views_same"}]
+        self.assign = {}          # preview row key -> group number
+        self.manual = {}          # preview row key -> name typed by hand
+        self.active_group = 0
+        self.editing = False
 
         self._build_items_table(selected_ids)
         self._build_preview_table()
@@ -131,8 +140,8 @@ class MainWindow(forms.WPFWindow):
 
     def _build_preview_table(self):
         table = DataTable()
-        for name in ("Key", "Kind", "Original", "New", "Option", "Status",
-                     "StatusText", "Message"):
+        for name in ("Key", "Kind", "Original", "New", "Group", "Option",
+                     "Status", "StatusText", "Message"):
             table.Columns.Add(name, clr.GetClrType(String))
         self.preview_table = table
         self.PreviewGrid.ItemsSource = table.DefaultView
@@ -160,8 +169,17 @@ class MainWindow(forms.WPFWindow):
         self.NumberMode.SelectionChanged += self.on_changed
         self.PlacedSame.Checked += self.on_changed
         self.PlacedSame.Unchecked += self.on_changed
-        for name in ("CounterStart", "CounterStep", "CounterPad"):
+        for name in ("CounterStart", "CounterStep", "CounterPad",
+                     "CounterList"):
             getattr(self, name).TextChanged += self.on_changed
+        self.CounterStyle.SelectionChanged += self.on_changed
+        self.GroupList.SelectionChanged += self.on_group_pick
+        self.GroupName.TextChanged += self.on_group_name
+        self.DeleteGroupButton.Click += self.on_delete_group
+        self.NewGroupButton.Click += self.on_new_group
+        self.PreviewGrid.SelectionChanged += self.on_preview_select
+        self.PreviewGrid.BeginningEdit += self.on_begin_edit
+        self.PreviewGrid.CellEditEnding += self.on_end_edit
         self.TokenPicker.SelectionChanged += self.on_token
         self.AdvancedButton.Click += self.on_advanced
 
@@ -197,7 +215,12 @@ class MainWindow(forms.WPFWindow):
         self.CounterStart.Text = u"{0}".format(s["counter"]["start"])
         self.CounterStep.Text = u"{0}".format(s["counter"]["step"])
         self.CounterPad.Text = u"{0}".format(s["counter"]["pad"])
+        _select_tag(self.CounterStyle, s["counter"]["style"])
+        self.CounterList.Text = s["counter"]["list"]
         self.TabViews.IsChecked = True
+        self.GroupName.Text = u"Main"
+        self.GroupName.IsEnabled = False
+        self.DeleteGroupButton.IsEnabled = False
         self._write_rules(s["rules"]["views"])
 
     def _write_rules(self, rules):
@@ -244,15 +267,81 @@ class MainWindow(forms.WPFWindow):
         s["sheet_views"] = _tag(self.SheetViews) or "none"
         s["sheet_detailing"] = bool(self.SheetDetail.IsChecked)
         s["number_mode"] = _tag(self.NumberMode) or "letter"
-        s["sheet_views_same"] = bool(self.PlacedSame.IsChecked)
         s["counter"] = {
             "start": self._read_int(self.CounterStart, 1, -999999, 999999),
             "step": self._read_int(self.CounterStep, 1, -9999, 9999),
             "pad": self._read_int(self.CounterPad, 1, 1, 6),
+            "style": _tag(self.CounterStyle) or "number",
+            "list": self.CounterList.Text or u"",
         }
-        if not (self.active_rules == "sheet_views"
-                and s["sheet_views_same"]):
-            s["rules"][self.active_rules] = self._read_rules()
+        self._store_fields()
+
+    # ----- rule groups --------------------------------------------------------
+
+    def _group(self, index=None):
+        """The rule group dict for index (default: the active group).
+        Group 0 is a view onto self.settings."""
+        index = self.active_group if index is None else index
+        if index == 0:
+            return plan.main_group(self.settings)
+        return self.groups[index - 1]
+
+    def _set_same(self, value):
+        if self.active_group == 0:
+            self.settings["sheet_views_same"] = value
+        else:
+            self.groups[self.active_group - 1]["sheet_views_same"] = value
+
+    def _store_fields(self):
+        """Save the rule boxes into the active group's active rule set."""
+        same = bool(self.PlacedSame.IsChecked)
+        self._set_same(same)
+        if not (self.active_rules == "sheet_views" and same):
+            self._group()["rules"][self.active_rules] = self._read_rules()
+
+    def _switch_group(self, index, store=True):
+        if store:
+            self._store_fields()
+        self.active_group = index
+        group = self._group()
+        was = self.loading
+        self.loading = True
+        self.PlacedSame.IsChecked = group["sheet_views_same"]
+        self.GroupName.Text = group["name"] if index else u"Main"
+        self.GroupName.IsEnabled = index > 0
+        self.DeleteGroupButton.IsEnabled = index > 0
+        self.loading = was
+        self._write_rules(group["rules"][self.active_rules])
+
+    def _update_groups(self, rows):
+        self._show(self.GroupsPanel, bool(self.groups))
+        if not self.groups:
+            return
+        counts = {}
+        for row in rows:
+            counts[row["rule_group"]] = counts.get(row["rule_group"], 0) + 1
+        labels = []
+        for index in range(len(self.groups) + 1):
+            name = u"Main" if index == 0 else self.groups[index - 1]["name"]
+            labels.append(u"{0}  \u00B7  {1}".format(
+                name, _plural(counts.get(index, 0), u"row")))
+        was = self.loading
+        self.loading = True
+        if [u"{0}".format(i) for i in self.GroupList.Items] != labels:
+            self.GroupList.Items.Clear()
+            for label in labels:
+                self.GroupList.Items.Add(label)
+        self.GroupList.SelectedIndex = self.active_group
+        self.loading = was
+
+    def _group_label(self, row):
+        if row.get("manual"):
+            return u"Typed"
+        if not self.groups:
+            return u""
+        if row["rule_group"] == 0:
+            return u"Main"
+        return self.groups[row["rule_group"] - 1]["name"]
 
     # ----- items list ---------------------------------------------------------
 
@@ -307,6 +396,8 @@ class MainWindow(forms.WPFWindow):
         self.timer.Start()
 
     def on_timer(self, sender, args):
+        if self.editing:
+            return      # try again next tick; a rebuild would end the edit
         self.timer.Stop()
         self.refresh()
 
@@ -342,9 +433,15 @@ class MainWindow(forms.WPFWindow):
         self._update_tabs(has_views or not items, has_sheets,
                           has_sheets and duplicate and views_copied)
 
+        self._show(self.CounterPadPanel, s["counter"]["style"] == "number")
+        self._show(self.CounterListPanel, s["counter"]["style"] == "list")
+        self._show(self.NewGroupButton, bool(items))
+
         rows = plan.build(items, s, self.collector.existing(),
-                          self.overrides, fix=self.fix)
+                          self.overrides, fix=self.fix, groups=self.groups,
+                          assign=self.assign, manual=self.manual)
         self.rows = rows
+        self._update_groups(rows)
         self._fill_preview(rows, items)
         self._update_summary(rows, duplicate)
         self.ItemsCount.Text = u"{0} ticked of {1}".format(
@@ -368,10 +465,10 @@ class MainWindow(forms.WPFWindow):
         on_placed = self.active_rules == "sheet_views"
         self._show(self.NumberModePanel, on_number)
         self._show(self.PlacedSamePanel, on_placed)
-        same = on_placed and self.settings["sheet_views_same"]
+        same = on_placed and self._group()["sheet_views_same"]
         self.RuleFields.IsEnabled = not same
         if same:
-            self._write_rules(plan.sheet_view_rules(self.settings))
+            self._write_rules(plan.group_sheet_view_rules(self._group()))
 
     def _fill_preview(self, rows, items):
         labels = {}
@@ -380,6 +477,8 @@ class MainWindow(forms.WPFWindow):
             for child in item.get("placed") or ():
                 labels[child["id"]] = child["type_label"]
         selected = set(r["Key"] for r in self.PreviewGrid.SelectedItems)
+        was = self.loading
+        self.loading = True     # selection changes below aren't the user's
         table = self.preview_table
         table.BeginLoadData()
         table.Rows.Clear()
@@ -388,7 +487,8 @@ class MainWindow(forms.WPFWindow):
             if row["parent"]:
                 kind = u"↳ " + kind
             table.Rows.Add(row["key"], kind, row["old"], row["new"],
-                           row["option"], row["status"],
+                           self._group_label(row), row["option"],
+                           row["status"],
                            STATUS_TEXT.get(row["status"], row["status"]),
                            row["message"])
         table.EndLoadData()
@@ -396,6 +496,7 @@ class MainWindow(forms.WPFWindow):
             for view_row in table.DefaultView:
                 if view_row["Key"] in selected:
                     self.PreviewGrid.SelectedItems.Add(view_row)
+        self.loading = was
         self._show(self.PreviewEmpty, not rows)
 
     def _update_summary(self, rows, duplicate):
@@ -448,11 +549,10 @@ class MainWindow(forms.WPFWindow):
         new = dict((name, key) for key, name in TABS)[sender.Name]
         if new == self.active_rules:
             return
-        if not self.loading and not (self.active_rules == "sheet_views"
-                                     and self.settings["sheet_views_same"]):
-            self.settings["rules"][self.active_rules] = self._read_rules()
+        if not self.loading:
+            self._store_fields()
         self.active_rules = new
-        self._write_rules(self.settings["rules"][new])
+        self._write_rules(self._group()["rules"][new])
         self.schedule()
 
     def on_box_focus(self, sender, args):
@@ -531,6 +631,108 @@ class MainWindow(forms.WPFWindow):
             self.loading = was
         self.Dispatcher.BeginInvoke(DispatcherPriority.Background,
                                     Action(reset))
+        self.schedule()
+
+    def _selected_keys(self):
+        return [r["Key"] for r in self.PreviewGrid.SelectedItems]
+
+    def _row(self, key):
+        for row in self.rows:
+            if row["key"] == key:
+                return row
+        return None
+
+    def on_new_group(self, sender, args):
+        keys = self._selected_keys()
+        if not keys:
+            self.SummaryText.Text = (u"Select rows in the preview first "
+                                     u"(Ctrl or Shift for several).")
+            return
+        self._store_fields()
+        current = self._group()
+        self.groups.append({
+            "name": u"Group {0}".format(len(self.groups) + 2),
+            "rules": copy.deepcopy(current["rules"]),
+            "sheet_views_same": current["sheet_views_same"],
+        })
+        index = len(self.groups)
+        for key in keys:
+            self.assign[key] = index
+        self.fix = False
+        self._switch_group(index, store=False)
+        self.refresh()
+        self.GroupName.Focus()
+        self.GroupName.SelectAll()
+
+    def on_delete_group(self, sender, args):
+        index = self.active_group
+        if index == 0:
+            return
+        del self.groups[index - 1]
+        assign = {}
+        for key, value in self.assign.items():
+            if value < index:
+                assign[key] = value
+            elif value > index:
+                assign[key] = value - 1
+        self.assign = assign
+        self.fix = False
+        self._switch_group(0, store=False)
+        self.refresh()
+
+    def on_group_pick(self, sender, args):
+        index = self.GroupList.SelectedIndex
+        if self.loading or index < 0 or index == self.active_group:
+            return
+        self._switch_group(index)
+        self.schedule()
+
+    def on_group_name(self, sender, args):
+        if self.loading or self.active_group == 0:
+            return
+        self.groups[self.active_group - 1]["name"] = (
+            self.GroupName.Text.strip() or u"Group {0}".format(
+                self.active_group + 1))
+        self.schedule()
+
+    def on_preview_select(self, sender, args):
+        """Clicking one preview row shows its group's rules."""
+        if self.loading or self.editing:
+            return
+        keys = self._selected_keys()
+        if len(keys) != 1 or not self.groups:
+            return
+        row = self._row(keys[0])
+        if row is not None and row["rule_group"] != self.active_group:
+            self._switch_group(row["rule_group"])
+            self.schedule()
+
+    def on_begin_edit(self, sender, args):
+        row = self._row(args.Row.Item["Key"])
+        if row is None or row["kind"] == "sheet" \
+                or row["status"] in ("skipped", "owned"):
+            args.Cancel = True
+            if row is not None and row["kind"] == "sheet":
+                self.SummaryText.Text = (u"Sheet numbers and names come from "
+                                         u"the rules. To give some sheets "
+                                         u"their own, put them in a group.")
+            return
+        self.editing = True
+
+    def on_end_edit(self, sender, args):
+        self.editing = False
+        if args.EditAction != DataGridEditAction.Commit:
+            return
+        key = args.Row.Item["Key"]
+        row = self._row(key)
+        text = (args.EditingElement.Text or u"").strip()
+        if row is None:
+            return
+        if not text or text == row["rule_name"]:
+            self.manual.pop(key, None)
+        else:
+            self.manual[key] = text
+        self.fix = False
         self.schedule()
 
     def on_fix(self, sender, args):

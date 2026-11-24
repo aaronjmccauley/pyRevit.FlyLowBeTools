@@ -86,6 +86,8 @@ def clean(saved):
         "start": _int(counter.get("start"), 1, -999999, 999999),
         "step": _int(counter.get("step"), 1, -9999, 9999),
         "pad": _int(counter.get("pad"), 1, 1, 6),
+        "style": _pick(counter.get("style"), R.COUNTER_STYLES, "number"),
+        "list": _text(counter.get("list"), u""),
     }
     saved_rules = saved.get("rules") if isinstance(saved.get("rules"),
                                                    dict) else {}

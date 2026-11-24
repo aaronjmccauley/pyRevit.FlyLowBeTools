@@ -1,7 +1,7 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Rename&amp;Dup"
-        Width="1180" Height="780" MinWidth="900" MinHeight="560"
+        Width="1240" Height="840" MinWidth="980" MinHeight="600"
         WindowStartupLocation="CenterScreen"
         ShowInTaskbar="False"
         FontFamily="Segoe UI" FontSize="12"
@@ -89,11 +89,6 @@
             <RadioButton x:Name="ModeRename" Content="Rename only" GroupName="Mode"
                          Style="{DynamicResource Segment}"
                          ToolTip="Rename the ticked items themselves. Nothing is copied."/>
-            <StackPanel x:Name="CopiesPanel" Orientation="Horizontal" Margin="24,0,0,0">
-                <TextBlock Text="Copies of each" Style="{DynamicResource Label}"/>
-                <TextBox x:Name="CopiesBox" Width="44" Text="1" HorizontalContentAlignment="Center"
-                         ToolTip="How many copies to make of every ticked item (1 to 50). Use {#} in a rule to number them."/>
-            </StackPanel>
         </StackPanel>
 
         <Grid Grid.Row="1">
@@ -166,6 +161,11 @@
                 <Border x:Name="OptionsSection" Grid.Row="0" Style="{DynamicResource Section}" Margin="0,0,0,10">
                     <StackPanel>
                         <TextBlock Text="Duplicate options" Style="{DynamicResource Heading}"/>
+                        <StackPanel x:Name="CopiesPanel" Orientation="Horizontal" Margin="0,0,0,6">
+                            <TextBlock Text="Copies of each" Width="90" Style="{DynamicResource Label}"/>
+                            <TextBox x:Name="CopiesBox" Width="44" Text="1" HorizontalContentAlignment="Center"
+                                     ToolTip="How many copies to make of every ticked item (1 to 50). Number or letter them with the {#} counter, or give some copies their own rules with a group."/>
+                        </StackPanel>
                         <TextBlock x:Name="OptionsHint" Style="{DynamicResource Muted}"
                                    Text="Tick items on the left to see their options."/>
                         <StackPanel x:Name="ViewOptions" Orientation="Horizontal" Margin="0,2,0,4">
@@ -197,6 +197,20 @@
 
                 <!-- Rename rules -->
                 <Border Grid.Row="1" Style="{DynamicResource Section}" Margin="0,0,0,10">
+                    <DockPanel>
+                    <DockPanel x:Name="GroupsPanel" DockPanel.Dock="Left" Width="200" Margin="0,0,12,0">
+                        <TextBlock DockPanel.Dock="Top" Text="Groups" Style="{DynamicResource Heading}"
+                                   ToolTip="Each group has its own rules. Rows use Main unless you move them to another group."/>
+                        <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                            <Button x:Name="DeleteGroupButton" DockPanel.Dock="Right" Content="Delete" Margin="0"
+                                    Style="{DynamicResource FlatButton}"
+                                    ToolTip="Delete this group. Its rows go back to Main."/>
+                            <TextBox x:Name="GroupName"
+                                     ToolTip="The group's name, to tell groups apart (e.g. Option B)."/>
+                        </DockPanel>
+                        <ListBox x:Name="GroupList" MinHeight="80" MaxHeight="220"
+                                 ToolTip="Click a group to edit its rules. Clicking a row in the preview also picks its group."/>
+                    </DockPanel>
                     <StackPanel>
                         <DockPanel Margin="0,0,0,8">
                             <TextBlock Text="Rename" Style="{DynamicResource Heading}" Margin="0,0,14,0"
@@ -299,29 +313,49 @@
                             </StackPanel>
                         </Grid>
 
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <TextBlock Text="Counter {#}" Style="{DynamicResource Label}" Width="64"
+                                       ToolTip="What {#} becomes. The counter is shared by every group."/>
+                            <ComboBox x:Name="CounterStyle" Width="130" Margin="0,0,12,0"
+                                      ToolTip="Numbers, letters, or your own list. With several copies, it counts the copies; otherwise it counts down the list.">
+                                <ComboBoxItem Content="Numbers 1 2 3" Tag="number"/>
+                                <ComboBoxItem Content="Letters A B C" Tag="upper"/>
+                                <ComboBoxItem Content="Letters a b c" Tag="lower"/>
+                                <ComboBoxItem Content="My list" Tag="list"/>
+                            </ComboBox>
+                            <TextBlock Text="start" Style="{DynamicResource Label}"/>
+                            <TextBox x:Name="CounterStart" Width="46" Margin="0,0,10,0"
+                                     ToolTip="Where the counter starts: 1 is the first number, A, or the first value in your list."/>
+                            <TextBlock Text="step" Style="{DynamicResource Label}"/>
+                            <TextBox x:Name="CounterStep" Width="40" Margin="0,0,10,0"
+                                     ToolTip="How much the counter goes up each time."/>
+                            <StackPanel x:Name="CounterPadPanel" Orientation="Horizontal">
+                                <TextBlock Text="digits" Style="{DynamicResource Label}"/>
+                                <TextBox x:Name="CounterPad" Width="40"
+                                         ToolTip="Pad with zeros to this many digits: 3 gives 001, 002 ..."/>
+                            </StackPanel>
+                            <StackPanel x:Name="CounterListPanel" Orientation="Horizontal">
+                                <TextBlock Text="values" Style="{DynamicResource Label}"/>
+                                <TextBox x:Name="CounterList" Width="260"
+                                         ToolTip="Your values, separated with commas, e.g.  Existing, Demo, New. Copy 1 gets the first value, copy 2 the second ..."/>
+                            </StackPanel>
+                        </StackPanel>
+
                         <DockPanel Margin="0,8,0,0">
                             <Button x:Name="AdvancedButton" DockPanel.Dock="Left" Content="Advanced &#x25B8;"
                                     Style="{DynamicResource FlatButton}" Margin="-8,0,8,0"
-                                    ToolTip="Counter settings and regular expressions."/>
+                                    ToolTip="Regular expressions for Find."/>
                             <TextBlock Style="{DynamicResource Muted}" VerticalAlignment="Center"
                                        TextTrimming="CharacterEllipsis"
                                        Text="Rules run in order: remove Copy, find and replace, prefix and suffix, case."/>
                         </DockPanel>
                         <StackPanel x:Name="AdvancedPanel" Orientation="Horizontal" Margin="0,6,0,0"
                                     Visibility="Collapsed">
-                            <TextBlock Text="Counter {#}: start" Style="{DynamicResource Label}"/>
-                            <TextBox x:Name="CounterStart" Width="50" Margin="0,0,10,0"
-                                     ToolTip="The first number the counter gives."/>
-                            <TextBlock Text="step" Style="{DynamicResource Label}"/>
-                            <TextBox x:Name="CounterStep" Width="40" Margin="0,0,10,0"
-                                     ToolTip="How much the counter goes up each time."/>
-                            <TextBlock Text="digits" Style="{DynamicResource Label}"/>
-                            <TextBox x:Name="CounterPad" Width="40" Margin="0,0,20,0"
-                                     ToolTip="Pad with zeros to this many digits: 3 gives 001, 002 ..."/>
                             <CheckBox x:Name="RegexBox" Content="Find uses regular expressions"
                                       ToolTip="Treat Find as a regular expression. Use \1, \2 in Replace for captured groups. An invalid pattern shows in the preview."/>
                         </StackPanel>
                     </StackPanel>
+                    </DockPanel>
                 </Border>
 
                 <!-- Preview -->
@@ -330,7 +364,10 @@
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
                             <TextBlock Text="Preview" Style="{DynamicResource Heading}" Margin="0"
                                        VerticalAlignment="Center"/>
-                            <StackPanel x:Name="OverridePanel" Orientation="Horizontal" HorizontalAlignment="Right">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button x:Name="NewGroupButton" Content="New group from selection" Margin="0,0,16,0"
+                                    ToolTip="Move the selected preview rows into a new group with its own rules. Select rows with Ctrl or Shift first."/>
+                            <StackPanel x:Name="OverridePanel" Orientation="Horizontal">
                                 <TextBlock Text="Selected rows" Style="{DynamicResource Label}"/>
                                 <ComboBox x:Name="OverrideBox" Width="160"
                                           ToolTip="Give the selected view rows a different duplicate option from the rest of the batch.">
@@ -340,17 +377,21 @@
                                     <ComboBoxItem Content="As Dependent" Tag="dependent"/>
                                 </ComboBox>
                             </StackPanel>
+                            </StackPanel>
                         </DockPanel>
+                        <TextBlock DockPanel.Dock="Bottom" Margin="0,6,0,0" Style="{DynamicResource Muted}"
+                                   Text="Double-click a name in New to type it yourself; clear it to go back to the rules. Hover a row to see why it's flagged."/>
                         <Grid>
                             <DataGrid x:Name="PreviewGrid" Style="{StaticResource ListGrid}"
                                       CellStyle="{StaticResource ListCell}"
-                                      RowStyle="{StaticResource PreviewRow}" IsReadOnly="True">
+                                      RowStyle="{StaticResource PreviewRow}" IsReadOnly="False">
                                 <DataGrid.Columns>
-                                    <DataGridTextColumn Header="Type" Binding="{Binding Kind}" Width="120"/>
-                                    <DataGridTextColumn Header="Original" Binding="{Binding Original}" Width="*"/>
+                                    <DataGridTextColumn Header="Type" Binding="{Binding Kind}" Width="120" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="Original" Binding="{Binding Original}" Width="*" IsReadOnly="True"/>
                                     <DataGridTextColumn Header="New" Binding="{Binding New}" Width="*" FontWeight="SemiBold"/>
-                                    <DataGridTextColumn Header="Option" Binding="{Binding Option}" Width="Auto"/>
-                                    <DataGridTextColumn Header="Status" Binding="{Binding StatusText}" Width="90"/>
+                                    <DataGridTextColumn Header="Group" Binding="{Binding Group}" Width="90" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="Option" Binding="{Binding Option}" Width="Auto" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="Status" Binding="{Binding StatusText}" Width="90" IsReadOnly="True"/>
                                 </DataGrid.Columns>
                             </DataGrid>
                             <TextBlock x:Name="PreviewEmpty" HorizontalAlignment="Center" VerticalAlignment="Center"
