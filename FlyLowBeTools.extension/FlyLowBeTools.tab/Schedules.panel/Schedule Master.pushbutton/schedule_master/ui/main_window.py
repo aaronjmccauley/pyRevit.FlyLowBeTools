@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""The modeless Schedule Editor window. IronPython only.
+"""The modeless Schedule Master window. IronPython only.
 
 Every Revit call goes through self.bridge; UI handlers never touch the API.
 """
@@ -24,17 +24,19 @@ from Autodesk.Revit.DB import ElementId
 
 from pyrevit import forms, script
 
-from schedule_editor import clipboard, config
-from schedule_editor.bridge import Bridge
-from schedule_editor.doc_watch import DocWatch
-from schedule_editor.revit_common import make_eid
-from schedule_editor.revit_reader import (
-    eligible_schedules, parse_requests, read_schedule, schedule_element_ids,
+from schedule_master import clipboard, config, hints
+from schedule_master.bridge import Bridge
+from schedule_master.doc_watch import DocWatch
+from schedule_master.revit_common import eid_value, make_eid
+from schedule_master.revit_reader import (
+    eligible_schedules, is_eligible, parse_requests, read_schedule,
+    schedule_element_ids,
 )
-from schedule_editor.revit_writer import preflight, save
-from schedule_editor.ui import theme
-from schedule_editor.ui.grid_adapter import GridAdapter
-from schedule_editor.ui.review_dialog import ReviewDialog
+from schedule_master.table_model import full_rows
+from schedule_master.revit_writer import preflight, save
+from schedule_master.ui import theme
+from schedule_master.ui.grid_adapter import GridAdapter
+from schedule_master.ui.review_dialog import ReviewDialog
 
 XAML = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                     "main_window.xaml")
@@ -46,6 +48,22 @@ def _ctrl():
 
 def _plural(n, word):
     return u"{0} {1}{2}".format(n, word, u"" if n == 1 else u"s")
+
+
+def _load_sync():
+    try:
+        value = script.get_config().get_option(config.SYNC_OPTION, False)
+        return str(value).lower() in ("true", "1", "yes")
+    except Exception:
+        return False
+
+
+def _save_sync(on):
+    try:
+        script.get_config().set_option(config.SYNC_OPTION, bool(on))
+        script.save_config()
+    except Exception:
+        pass
 
 
 class MainWindow(forms.WPFWindow):
@@ -76,6 +94,8 @@ class MainWindow(forms.WPFWindow):
         self.closing_confirmed = False
         self.fill_rect = None     # visible (top, left, bottom, right)
         self.fill_drag = None     # {"source": rect, "target": rect} while dragging
+        self.stats = None
+        self.quiet_toggles = False  # set while code changes a checkbox
 
         self.bridge = Bridge(self.logger)
         self.bridge.start()
@@ -97,6 +117,9 @@ class MainWindow(forms.WPFWindow):
         self._restore_size()
 
         self.StatusDoc.Text = doc.Title
+        self.HelpMark.ToolTip = hints.shortcut_text()
+        self.HintText.Text = hints.hint("none")
+        self._set_check(self.SyncBox, _load_sync())
         self.update_pending()
         self.load_schedule_list(start_schedule_id)
 
@@ -107,6 +130,14 @@ class MainWindow(forms.WPFWindow):
         timer.Interval = TimeSpan.FromMilliseconds(ms)
         timer.Tick += handler
         return timer
+
+    def _set_check(self, box, value):
+        """Set a checkbox from code without running its handler."""
+        self.quiet_toggles = True
+        try:
+            box.IsChecked = bool(value)
+        finally:
+            self.quiet_toggles = False
 
     def later(self, func, priority=DispatcherPriority.Background):
         """Run func after the current event (and API context) has finished."""
@@ -136,6 +167,7 @@ class MainWindow(forms.WPFWindow):
         idle = not self.busy and self.locked is None
         self.PickerButton.IsEnabled = idle
         self.RefreshButton.IsEnabled = idle and self.model is not None
+        self.ItemizeBox.IsEnabled = idle and self.model is not None
         self.SaveButton.IsEnabled = (idle and self.model is not None
                                      and self.model.pending_count() > 0)
         self.MainGrid.IsReadOnly = not idle
@@ -217,7 +249,8 @@ class MainWindow(forms.WPFWindow):
 
         self.bridge.submit("list schedules", work, done)
 
-    def load_schedule(self, schedule_id, keep_edits_from=None):
+    def load_schedule(self, schedule_id, keep_edits_from=None, after=None):
+        """Read a schedule into the grid. `after` runs once it's shown."""
         self.set_busy(True, u"Loading...")
 
         def work(uiapp):
@@ -240,11 +273,22 @@ class MainWindow(forms.WPFWindow):
                                 _plural(conflicts, u"conflict"), dropped)
             self.set_model(model, stats)
             self.status(message)
+            if after is not None:
+                after()
 
         self.bridge.submit("read schedule", work, done)
 
     def set_model(self, model, stats):
+        # Same schedule again (refresh): keep the user's Itemize choice.
+        # A different schedule starts from its own Revit setting.
+        same = (self.model is not None
+                and self.model.schedule_id == model.schedule_id)
+        if same:
+            model.set_itemized(bool(self.ItemizeBox.IsChecked))
+        else:
+            self._set_check(self.ItemizeBox, model.itemized)
         self.model = model
+        self.stats = stats
         self.clip_cache = None
         self.fill_rect = None
         self.FillHandle.Visibility = Visibility.Collapsed
@@ -253,9 +297,7 @@ class MainWindow(forms.WPFWindow):
         ids.update(row.type_id for row in model.rows if row.type_id is not None)
         self.watch.loaded_ids = ids
         self.PickerText.Text = model.schedule_name
-        self.StatusRows.Text = u"{0} · {1} · read in {2:.1f} s".format(
-            _plural(stats["rows"], u"row"), _plural(stats["columns"], u"column"),
-            stats["ms"] / 1000.0)
+        self.show_row_count()
         self.StatusTime.Text = u"Refreshed {0}".format(
             datetime.now().strftime("%H:%M"))
         if model.rows:
@@ -266,8 +308,63 @@ class MainWindow(forms.WPFWindow):
         self.adapter.apply_filter(self.FilterBox.Text)
         self.hide_banner()
         self.update_pending()
+        self.update_hint()
         if stats["rows"] > config.LARGE_SCHEDULE_ROWS:
             self.status(u"Large schedule: scrolling and saving may be slower.")
+
+    def show_row_count(self):
+        model, stats = self.model, self.stats
+        if model is None or stats is None:
+            return
+        rows = _plural(stats["rows"], u"row")
+        if not model.itemized:
+            rows = u"{0} ({1})".format(
+                _plural(model.display_count(), u"row"),
+                _plural(stats["rows"], u"element"))
+        self.StatusRows.Text = u"{0} · {1} · read in {2:.1f} s".format(
+            rows, _plural(stats["columns"], u"column"), stats["ms"] / 1000.0)
+
+    # ----- itemize and sync toggles --------------------------------------------
+
+    def on_itemize_changed(self, sender, args):
+        if self.quiet_toggles or self.model is None:
+            return
+        self.MainGrid.CommitEdit(DataGridEditingUnit.Row, True)
+        self.model.set_itemized(bool(self.ItemizeBox.IsChecked))
+        self.fill_rect = None
+        self.FillHandle.Visibility = Visibility.Collapsed
+        self.adapter.build(self.model)
+        self.adapter.apply_filter(self.FilterBox.Text)
+        self.show_row_count()
+        self.update_hint()
+        self.status(u"" if self.model.itemized else
+                    u"Rows grouped as in Revit. Editing a grouped row changes "
+                    u"every element in it.")
+
+    def on_sync_changed(self, sender, args):
+        if self.quiet_toggles:
+            return
+        on = bool(self.SyncBox.IsChecked)
+        _save_sync(on)
+        if not on:
+            self.status(u"Sync off: the editor stays on this schedule.")
+            return
+        self.status(u"Sync on: following Revit's active schedule.")
+
+        def work(uiapp):
+            uidoc = uiapp.ActiveUIDocument
+            if uidoc is None or not uidoc.Document.Equals(self.doc):
+                return None
+            view = uidoc.ActiveView
+            if view is not None and is_eligible(view):
+                return eid_value(view.Id), view.Name
+            return None
+
+        def done(result, error):
+            if result and not error:
+                self.on_schedule_activated(*result)
+
+        self.bridge.submit("active schedule", work, done)
 
     # ----- schedule picker -----------------------------------------------------
 
@@ -369,9 +466,11 @@ class MainWindow(forms.WPFWindow):
             return
         self.editing = True
         self.FillHandle.Visibility = Visibility.Collapsed
+        self.HintText.Text = hints.hint("editing")
 
     def on_cell_edit_ending(self, sender, args):
         self.editing = False
+        self.later(self.update_hint, DispatcherPriority.Loaded)
         if args.EditAction != DataGridEditAction.Commit:
             return
         r, c = self._cell_at(args.Row.Item, args.Column)
@@ -428,7 +527,7 @@ class MainWindow(forms.WPFWindow):
             self.run_edit(lambda sel, vr, vc: self.model.fill(sel, vr, vc,
                                                               "right"))
         elif key == Key.Delete:
-            self.run_edit(self.model.clear)
+            self.run_edit(self.delete_or_clear)
         elif _ctrl() and key == Key.Z:
             self.run_edit(lambda sel, vr, vc: self.model.undo())
         elif _ctrl() and key == Key.Y:
@@ -454,6 +553,32 @@ class MainWindow(forms.WPFWindow):
         result = operation(selected, vis_rows, vis_cols)
         if result is not None:
             self.after_change(result)
+
+    def delete_or_clear(self, selected, vis_rows, vis_cols):
+        """Delete key: whole rows are marked for deletion (or restored);
+        anything else clears the selected text cells."""
+        rows = full_rows(selected, len(vis_cols))
+        if rows:
+            result = self.model.toggle_delete([vis_rows[vr] for vr in rows])
+            self.later(self.update_hint, DispatcherPriority.Loaded)
+            return result
+        return self.model.clear(selected, vis_rows, vis_cols)
+
+    def update_hint(self, selection=None):
+        """Bottom-left keyboard hint for what's selected."""
+        if self.model is None:
+            self.HintText.Text = hints.hint("none")
+            return
+        if self.editing:
+            self.HintText.Text = hints.hint("editing")
+            return
+        selected, vis_rows, vis_cols = selection or self.adapter.selection()
+        rows = full_rows(selected, len(vis_cols))
+        all_deleted = bool(rows) and all(
+            r in self.model.deleted
+            for vr in rows for r in self.model.members(vis_rows[vr]))
+        self.HintText.Text = hints.hint(hints.context(
+            False, bool(selected), bool(rows), all_deleted))
 
     def copy_selection(self):
         selected, vis_rows, vis_cols = self.adapter.selection()
@@ -505,14 +630,18 @@ class MainWindow(forms.WPFWindow):
                 return
         if not isinstance(node, DataGridRowHeader) or self.model is None:
             return
-        r = self.adapter.row_index(node.DataContext)
-        element_id = self.model.rows[r].element_id
+        g = self.adapter.row_index(node.DataContext)
+        element_ids = [self.model.rows[r].element_id
+                       for r in self.model.members(g)
+                       if not self.model.rows[r].gone]
+        if not element_ids:
+            return
 
         def work(uiapp):
             uidoc = uiapp.ActiveUIDocument
             if uidoc is None or not uidoc.Document.Equals(self.doc):
                 raise RuntimeError("Switch to the document first.")
-            ids = List[ElementId]([make_eid(element_id)])
+            ids = List[ElementId]([make_eid(e) for e in element_ids])
             uidoc.Selection.SetElementIds(ids)
             uidoc.ShowElements(ids)
 
@@ -536,7 +665,9 @@ class MainWindow(forms.WPFWindow):
         """Remember the selection's bounding rectangle, then place the handle."""
         if self.model is None:
             return
-        selected, _, _ = self.adapter.selection()
+        selection = self.adapter.selection()
+        self.update_hint(selection)
+        selected = selection[0]
         if not selected:
             self.fill_rect = None
         else:
@@ -745,7 +876,8 @@ class MainWindow(forms.WPFWindow):
 
     def start_save(self):
         items = self.model.save_items()
-        if not items:
+        deletes = self.model.delete_items()
+        if not items and not deletes:
             invalid = self.model.invalid_count()
             self.status(u"Nothing to save." + (
                 u" Fix or clear {0} first.".format(
@@ -755,20 +887,20 @@ class MainWindow(forms.WPFWindow):
 
         def work(uiapp):
             self.check_doc()
-            return preflight(self.doc, items)
+            return preflight(self.doc, items, deletes)
 
         def done(result, error):
             self.set_busy(False, u"")
             if error:
                 self.report_error(u"Couldn't check the edits", str(error))
                 return
-            self.later(lambda: self.review(items, result))
+            self.later(lambda: self.review(items, result, deletes))
 
         self.bridge.submit("preflight", work, done)
 
-    def review(self, items, report):
+    def review(self, items, report, deletes=()):
         dialog = ReviewDialog(self, items, report, self.model.invalid_count(),
-                              self.theme_name)
+                              self.theme_name, deletes)
         dialog.ShowDialog()
         if not dialog.confirmed:
             self.status(u"Save cancelled.")
@@ -779,7 +911,7 @@ class MainWindow(forms.WPFWindow):
 
         def work(uiapp):
             self.check_doc()
-            outcome = save(self.doc, items, keep_mine)
+            outcome = save(self.doc, items, keep_mine, deletes)
             outcome["present"] = schedule_element_ids(self.doc,
                                                       model.schedule_id)
             return outcome
@@ -806,13 +938,20 @@ class MainWindow(forms.WPFWindow):
             self.adapter.refresh_keys(keys)
             self.update_pending()
 
-        counts = {"saved": 0, "warning": 0, "skipped": 0, "failed": 0}
+        counts = {"saved": 0, "warning": 0, "skipped": 0, "failed": 0,
+                  "deleted": 0}
         warnings = []
         for r in results.values():
             counts[r["status"]] = counts.get(r["status"], 0) + 1
             if r["status"] == "warning" and r.get("reason"):
                 warnings.append(r["reason"])
-        parts = [u"Saved {0}.".format(counts["saved"] + counts["warning"])]
+        parts = []
+        if counts["saved"] + counts["warning"] or not counts["deleted"]:
+            parts.append(u"Saved {0}.".format(counts["saved"]
+                                              + counts["warning"]))
+        if counts["deleted"]:
+            parts.append(u"Deleted {0}.".format(
+                _plural(counts["deleted"], u"element")))
         if counts["skipped"]:
             parts.append(u"Skipped {0} (hover the orange cells for why)."
                          .format(counts["skipped"]))
@@ -825,7 +964,14 @@ class MainWindow(forms.WPFWindow):
             parts.append(u"{0} elements are now borrowed: Synchronize with "
                          u"Central when you can.".format(outcome["borrowed"]))
         warn = bool(counts["skipped"] or counts["failed"] or warnings)
-        self.show_banner(u" ".join(parts), warn=warn)
+        text = u" ".join(parts)
+        if outcome.get("deleted") and model is self.model:
+            # Reload so deleted rows (and anything Revit deleted with them)
+            # drop out; unsaved edits and marks carry over.
+            self.load_schedule(model.schedule_id, keep_edits_from=model,
+                               after=lambda: self.show_banner(text, warn=warn))
+            return
+        self.show_banner(text, warn=warn)
 
     # ----- document watch ------------------------------------------------------
 
@@ -856,7 +1002,8 @@ class MainWindow(forms.WPFWindow):
             self.update_buttons()
 
     def on_schedule_activated(self, schedule_id, name):
-        """Revit made another editable schedule active: follow it."""
+        """Revit made another editable schedule active: follow it when
+        Sync is on."""
         if self.busy or self.locked:
             return
         if self.model is not None and schedule_id == self.model.schedule_id:
@@ -864,6 +1011,8 @@ class MainWindow(forms.WPFWindow):
         if not any(sid == schedule_id for sid, _ in self.schedules):
             self.schedules.append((schedule_id, name))
             self.schedules.sort(key=lambda item: item[1].lower())
+        if not self.SyncBox.IsChecked:
+            return  # Sync off: the dropdown decides
         if self.model is not None and self.model.pending_count() > 0:
             self.show_banner(
                 u"Revit is now showing '{0}'. Switch the editor to it? Your "

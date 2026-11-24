@@ -9,7 +9,7 @@ Filling up or left continues the series backwards.
 """
 import re
 
-from schedule_editor import values as V
+from schedule_master import values as V
 
 _PLAIN = re.compile(r"^\s*(-?)(\d+)\s*$")
 _TEXT_NUMBER = re.compile(r"^(.*?)(\d+)(\D*)$")

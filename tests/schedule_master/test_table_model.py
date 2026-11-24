@@ -1,7 +1,7 @@
 import pytest
 
-from schedule_editor import values as V
-from schedule_editor.table_model import (
+from schedule_master import values as V
+from schedule_master.table_model import (
     CONFLICT, INVALID, OK, PENDING, SKIPPED, Cell, Column, Row, TableModel,
     plan_paste,
 )

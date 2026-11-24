@@ -1,6 +1,8 @@
 # UI standards
 
-Every FlyLowBeTools tool should look like part of one toolbar. These rules apply to every **new** tool. Existing tools (Schedule Editor, Valet Lite) get brought in line later.
+Every FlyLowBeTools tool should look like part of one toolbar. These rules apply to **every pyRevit tool**, new and existing. When a change touches a tool that doesn't meet them yet, bring it in line in the same piece of work.
+
+Known gap: Valet Lite keeps its own window palette; apart from the tagline magenta, its colours don't come from `flylow_ui.palette` yet.
 
 The colours live in one file: [`FlyLowBeTools.extension/lib/flylow_ui/palette.py`](../FlyLowBeTools.extension/lib/flylow_ui/palette.py). Import from it; never retype a hex value in a tool.
 
@@ -29,7 +31,7 @@ Why two values: one magenta can't read well on both ribbons. Each value clears 3
 
 ## 3. Windows
 
-- **Follow Revit's theme** (light or dark, dark by default), including the title bar, as Schedule Editor does. Every colour comes from `palette.PALETTES[theme]`.
+- **Follow Revit's theme** (light or dark, dark by default), including the title bar, as Schedule Master does. Every colour comes from `palette.PALETTES[theme]`.
 - **Neutral UI.** The accent for buttons, selection and focus is the existing blue (`Accent`), not magenta.
 - **State colours keep one meaning everywhere** (see `palette.STATE_MEANINGS`): edited, locked, owned by another user, invalid, conflict, pending, skipped, left. Reuse them; don't give a state colour a new meaning in a new tool.
 
@@ -64,15 +66,26 @@ Every **main window** carries "Fly Low, Be Cool" in small text, bottom-right cor
            Grid.RowSpan="99" Grid.ColumnSpan="99"/>
 ```
 
+- If the window ends in a status bar, dock the tagline as the bar's right-most item instead (Schedule Master, Valet Lite), so status text can never run under it.
 - Use `palette.TAGLINE` if the text is set from code.
 - Full opacity only (fading it drops it below the text contrast minimum).
 - It must never cover a control or the status bar text; add bottom padding if it would.
 
-## Checklist for a new tool
+## 5. Keyboard hints
+
+If a window has keyboard shortcuts, people should never have to guess them.
+
+- **Bottom-left of the status bar:** a short hint for what's selected right now, in `Key action · Key action` form (`Del delete rows · Ctrl+Z undo`). It changes with the selection and while a cell is being edited. Muted text (`FgMuted`), never magenta.
+- **A "?" beside it** whose tooltip lists every shortcut, one per line.
+- **Search boxes say how to reach them** in their placeholder when typing anywhere focuses them ("Type anywhere to search").
+- Keep the hint text in a pure-Python module so tests can check it (Schedule Master: `schedule_master/hints.py`).
+
+## Checklist (new tools, and existing tools when touched)
 
 - [ ] Imports colours from `flylow_ui.palette`; no hex values in the tool
 - [ ] `icon.png` and `icon.dark.png`, monochrome magenta, 96 × 96 px
 - [ ] Main window follows Revit's theme and shows the tagline bottom-right
 - [ ] No magenta anywhere else
 - [ ] State colours used with their standard meaning
+- [ ] Shortcuts shown in a bottom-left hint and a "?" list
 - [ ] Window set up with `flylow_ui.theme`; tooltips on every option and input

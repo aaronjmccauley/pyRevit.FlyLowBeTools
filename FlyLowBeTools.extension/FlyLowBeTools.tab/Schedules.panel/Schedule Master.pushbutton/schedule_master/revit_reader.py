@@ -12,12 +12,12 @@ from Autodesk.Revit.DB import (
 import clr
 from System import String
 
-from schedule_editor import values as V
-from schedule_editor.revit_common import (
+from schedule_master import values as V
+from schedule_master.revit_common import (
     ParamResolver, eid_value, is_invalid, make_eid, param_kind, read_param,
     spec_type_id,
 )
-from schedule_editor.table_model import Cell, Column, Row, TableModel
+from schedule_master.table_model import Cell, Column, Row, TableModel
 
 EXCLUDED_CATEGORIES = set(int(c) for c in (
     BuiltInCategory.OST_Sheets, BuiltInCategory.OST_Views,
@@ -83,7 +83,8 @@ def _read_columns(definition):
                         field_id=field.FieldId.IntegerValue,
                         param_id=param_id,
                         is_type=field_type == ScheduleFieldType.ElementType,
-                        lock_reason=lock)
+                        lock_reason=lock,
+                        is_count=field_type == ScheduleFieldType.Count)
         column.field_type = str(field_type)
         column.spec = None
         field_ids[field.FieldId.IntegerValue] = column.index
@@ -134,6 +135,50 @@ def _read_cell(doc, resolver, element, type_element, row_in_group, column):
 
 
 MAX_KEY_COLUMNS = 6
+
+
+def _sort_fields(definition, field_ids):
+    """[(column index or None, field, descending)] for each sort/group field.
+
+    Column index is None for a hidden field.
+    """
+    found = []
+    for i in range(definition.GetSortGroupFieldCount()):
+        sort_field = definition.GetSortGroupField(i)
+        try:
+            field = definition.GetField(sort_field.FieldId)
+        except Exception:
+            continue
+        found.append((field_ids.get(sort_field.FieldId.IntegerValue), field,
+                      sort_field.SortOrder == ScheduleSortOrder.Descending))
+    return found
+
+
+def _hidden_field_text(resolver, element, type_element, field):
+    """Display text of a hidden sort field, or u"" if it can't be read."""
+    if is_invalid(field.ParameterId):
+        return u""
+    if field.FieldType == ScheduleFieldType.Instance:
+        target = element
+    elif field.FieldType == ScheduleFieldType.ElementType:
+        target = type_element
+    else:
+        return u""
+    param = resolver.get(target, eid_value(field.ParameterId))
+    return read_param(param)[1] if param is not None else u""
+
+
+def _group_key(resolver, element, type_element, cells, sort_fields):
+    """What decides a row's group when the schedule isn't itemized: the
+    text of every sort/group field, as Revit combines rows."""
+    key = []
+    for column_index, field, _ in sort_fields:
+        if column_index is not None:
+            key.append(_norm(cells[column_index].text))
+        else:
+            key.append(_norm(_hidden_field_text(resolver, element,
+                                                type_element, field)))
+    return tuple(key)
 
 
 def _norm(text):
@@ -192,6 +237,7 @@ def read_schedule(doc, schedule_id):
         .WhereElementIsNotElementType().ToElements()
 
     resolver = ParamResolver(doc)
+    sort_fields = _sort_fields(definition, field_ids)
     type_cache = {}
     workshared = doc.IsWorkshared
     rows = []
@@ -213,26 +259,27 @@ def read_schedule(doc, schedule_id):
         cells = [_read_cell(doc, resolver, element, type_element, in_group,
                             column) for column in columns]
         rows.append(Row(eid_value(element.Id), element.UniqueId, type_value,
-                        cells, owner, in_group))
+                        cells, owner, in_group,
+                        group_key=_group_key(resolver, element, type_element,
+                                             cells, sort_fields)))
 
     try:
         shown = _fill_from_schedule_text(schedule, definition, columns, rows)
     except Exception:
         shown = 0
 
-    # Follow the schedule's own sort and grouping fields where visible.
-    sort_fields = []
-    for i in range(definition.GetSortGroupFieldCount()):
-        sort_field = definition.GetSortGroupField(i)
-        c = field_ids.get(sort_field.FieldId.IntegerValue)
-        if c is not None:
-            sort_fields.append(
-                (c, sort_field.SortOrder == ScheduleSortOrder.Descending))
-    for c, descending in reversed(sort_fields):
-        rows.sort(key=lambda row: _natural_key(row.cells[c].text),
+    # Follow the schedule's own sort and grouping fields (hidden ones too:
+    # the group key holds their text).
+    def sort_text(row, k, c):
+        return row.cells[c].text if c is not None else row.group_key[k]
+
+    for k in reversed(range(len(sort_fields))):
+        c, _, descending = sort_fields[k]
+        rows.sort(key=lambda row: _natural_key(sort_text(row, k, c)),
                   reverse=descending)
 
     model = TableModel(columns, rows, schedule.Name, schedule_id)
+    model.set_itemized(definition.IsItemized)
     stats = {"rows": len(rows), "columns": len(columns),
              "ms": int(clock.Elapsed.TotalMilliseconds),
              "itemized": definition.IsItemized, "display_filled": shown}
@@ -250,6 +297,6 @@ def schedule_element_ids(doc, schedule_id):
 
 def parse_requests(doc, requests):
     """[(key, spec id, text)] -> {key: (ok, raw, text, message)}."""
-    from schedule_editor.revit_common import parse_double
+    from schedule_master.revit_common import parse_double
     return dict((key, parse_double(doc, spec, text))
                 for key, spec, text in requests)

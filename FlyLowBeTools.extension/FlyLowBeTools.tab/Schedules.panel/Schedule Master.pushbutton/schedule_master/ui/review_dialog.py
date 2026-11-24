@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Pre-save review: every change, conflict and skip, plus the borrow count."""
+"""Pre-save review: every change, deletion, conflict and skip, plus the
+borrow count and what Revit deletes along with the marked rows."""
 import os
 
 import clr
@@ -9,8 +10,9 @@ from System.Windows import Visibility
 
 from pyrevit import forms
 
-from schedule_editor import config
-from schedule_editor.ui import theme
+from schedule_master import config
+from schedule_master.review_text import cascade_text, plural as _plural
+from schedule_master.ui import theme
 
 XAML = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                     "review_dialog.xaml")
@@ -26,11 +28,21 @@ RESULT_TEXT = {
     "invalid": u"Skipped: invalid value. {detail}",
 }
 
+DELETE_TEXT = {
+    "ok": u"Will delete",
+    "gone": u"Already deleted",
+    "owned": u"Skipped: owned by {detail}.",
+    "reload": u"Skipped: needs Reload Latest.",
+    "pinned": u"Skipped: {detail}",
+    "group": u"Skipped: {detail}",
+}
+
 
 class ReviewDialog(forms.WPFWindow):
     """Modal. After ShowDialog(), read .confirmed and .keep_mine."""
 
-    def __init__(self, owner, items, preflight, invalid_count, theme_name):
+    def __init__(self, owner, items, preflight, invalid_count, theme_name,
+                 deletes=()):
         forms.WPFWindow.__init__(self, XAML)
         theme.load_styles(self)
         theme.apply(self, theme_name)
@@ -66,7 +78,25 @@ class ReviewDialog(forms.WPFWindow):
             table.Rows.Add(target, item["heading"],
                            entry.get("current_text", item["old_text"]),
                            entry.get("new_text") or item["text"], text)
+        self.counts["delete"] = 0
+        delete_report = preflight.get("deletes", {})
+        for item in deletes:
+            entry = delete_report.get(item["key"], {"status": "ok"})
+            status = entry["status"]
+            text = DELETE_TEXT.get(status, status).format(
+                detail=entry.get("detail", u""))
+            if status in ("ok", "gone"):
+                self.counts["delete"] += 1
+            else:
+                self.counts["skip"] += 1
+            table.Rows.Add(u"{0}".format(item["element_id"]), u"(whole row)",
+                           item["label"], u"Deleted", text)
         self.ChangeGrid.ItemsSource = table.DefaultView
+
+        cascade = cascade_text(preflight.get("cascade"))
+        if cascade:
+            self.CascadeText.Text = cascade
+            self.Cascade.Visibility = Visibility.Visible
 
         details = []
         if preflight.get("workshared"):
@@ -89,10 +119,17 @@ class ReviewDialog(forms.WPFWindow):
                                       if self.keep_mine else 0)
         skipped = self.counts["skip"] + (0 if self.keep_mine
                                          else self.counts["conflict"])
-        self.Headline.Text = u"{0} change(s) will be saved{1}.".format(
-            saving, u", {0} skipped".format(skipped) if skipped else u"")
-        self.SaveButton.Content = u"Save {0} change(s)".format(saving)
-        self.SaveButton.IsEnabled = saving > 0
+        deleting = self.counts["delete"]
+        what = []
+        if saving or not deleting:
+            what.append(_plural(saving, u"change"))
+        if deleting:
+            what.append(_plural(deleting, u"deletion"))
+        what = u" and ".join(what)
+        self.Headline.Text = u"{0} will be saved{1}.".format(
+            what, u", {0} skipped".format(skipped) if skipped else u"")
+        self.SaveButton.Content = u"Save {0}".format(what)
+        self.SaveButton.IsEnabled = saving + deleting > 0
 
     def on_keep_mine(self, sender, args):
         self.keep_mine = bool(self.KeepMine.IsChecked)

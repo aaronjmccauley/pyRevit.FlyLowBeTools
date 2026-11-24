@@ -2,17 +2,18 @@
 
 In-house pyRevit extension for Revit 2025, pyRevit 6.4, IronPython 2.7 (no f-strings or type hints; pure-Python modules stay 2/3 compatible so pytest runs under CPython 3). Aaron gives design direction; Claude writes the code to industry best practice. See README.md for layout and versioning.
 
-## UI rules: apply to every new tool
+## UI rules: apply to every tool
 
-Full standard: [docs/ui-standards.md](docs/ui-standards.md). The non-negotiables:
+Full standard: [docs/ui-standards.md](docs/ui-standards.md). It applies to every pyRevit tool, new and existing. The non-negotiables:
 
 - **Colours come from `flylow_ui.palette`** (`FlyLowBeTools.extension/lib/flylow_ui/palette.py`). Never hard-code a hex value in a tool.
 - **Magenta only in two places:** ribbon icons and the "Fly Low, Be Cool" tagline. Dark theme `#FF5CD6`, light theme `#B5158F`. Nowhere else.
 - **Ribbon icons:** monochrome magenta line art, transparent background, 96 × 96 px, as `icon.png` (light) and `icon.dark.png` (dark).
-- **Windows:** neutral, follow Revit's light/dark theme (dark default), Schedule Editor's palette and state-colour meanings.
+- **Windows:** neutral, follow Revit's light/dark theme (dark default), Schedule Master's palette and state-colour meanings.
+- **Keyboard hints:** any tool with keyboard shortcuts shows a context hint bottom-left plus a "?" listing every shortcut (see docs/ui-standards.md §5).
 - **Tagline:** small magenta text "Fly Low, Be Cool" in the bottom-right corner of every main window (not dialogs). Uses the `Tagline` brush.
 
-Existing tools predate these rules; update them only when asked.
+When work touches an existing tool that doesn't meet these rules yet, bring it in line as part of that work (and list any gap left over in docs/ui-standards.md).
 
 ## Workflow
 

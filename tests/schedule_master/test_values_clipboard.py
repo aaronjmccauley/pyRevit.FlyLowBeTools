@@ -1,4 +1,4 @@
-from schedule_editor import clipboard, values as V
+from schedule_master import clipboard, values as V
 
 
 # ----- values ---------------------------------------------------------------

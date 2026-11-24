@@ -9,10 +9,20 @@ lists that map visible positions to model indexes.
 A value spec describes what to write into a cell:
     ("text", text)                 typed or pasted text, parsed per cell kind
     ("raw", kind, raw, text)       an exact model value (copy, fill)
+    None                           no single value (a grouped cell that
+                                   varies); writing it is skipped
+
+Rows and display rows: `self.rows` holds one Row per element and edits are
+always stored per element, keyed (r, c). The grid shows display rows
+(`g`): one per element when itemized, or one per group of elements that
+share the schedule's sort/group values when not (like Revit's "Itemize
+every instance" off). Public methods that take a row index take a display
+row; the `_name` helpers work on element rows. Result.keys are element
+keys; `display_keys()` maps them to grid rows.
 """
-from schedule_editor import config
-from schedule_editor import values as V
-from schedule_editor.series import line_filler
+from schedule_master import config
+from schedule_master import values as V
+from schedule_master.series import line_filler
 
 # Edit states
 OK = "ok"
@@ -23,13 +33,45 @@ SKIPPED = "skipped"      # a save skipped or failed it
 
 SAVEABLE_STATES = (OK, PENDING, CONFLICT, SKIPPED)
 
+# Shown in a grouped cell whose elements hold different values.
+VARIES = u"<varies>"
+
+DELETED_LOCK = (u"Marked for deletion. Press Delete again or Ctrl+Z to "
+                u"restore it.")
+GONE_LOCK = u"Deleted from the model."
+
+# Which state a grouped cell shows when its elements differ. "deleted",
+# "left" and "locked" show only when every element has them; the others
+# show when any element does.
+STATE_PRIORITY = (u"deleted", u"invalid", u"conflict", u"skipped",
+                  u"pending", u"edited", u"left", u"locked", u"owned")
+ALL_MEMBERS_STATES = (u"deleted", u"left", u"locked")
+
+
+def full_rows(selected, n_cols):
+    """Visible rows of a selection made only of whole rows, else [].
+
+    A row counts as whole when every visible column in it is selected (the
+    grid selects a whole row when you click its row header).
+    """
+    if not selected or n_cols <= 0:
+        return []
+    by_row = {}
+    for vr, vc in selected:
+        by_row.setdefault(vr, set()).add(vc)
+    if all(len(cols) >= n_cols for cols in by_row.values()):
+        return sorted(by_row)
+    return []
+
 
 class Column(object):
     """One visible schedule field."""
 
     def __init__(self, index, heading, field_id=None, param_id=None,
-                 is_type=False, kind=V.KIND_NONE, lock_reason=None):
+                 is_type=False, kind=V.KIND_NONE, lock_reason=None,
+                 is_count=False):
         self.index = index
+        self.is_count = is_count  # Revit "Count" field: shows the group size
         self.spec = None          # unit spec TypeId for doubles (set by reader)
         self.field_type = u""     # ScheduleFieldType name (set by reader)
         self.heading = heading
@@ -56,7 +98,7 @@ class Row(object):
     """One element."""
 
     def __init__(self, element_id, unique_id=None, type_id=None, cells=None,
-                 owner=None, in_group=False):
+                 owner=None, in_group=False, group_key=None):
         self.element_id = element_id
         self.unique_id = unique_id if unique_id is not None else element_id
         self.type_id = type_id
@@ -64,6 +106,10 @@ class Row(object):
         self.owner = owner
         self.in_group = in_group
         self.left = False  # no longer passes the schedule's filters
+        self.gone = False  # deleted from the model by a save
+        # Values of the schedule's sort/group fields; rows with equal keys
+        # share a display row when the grid isn't itemized.
+        self.group_key = group_key
 
 
 class Edit(object):
@@ -97,7 +143,8 @@ class Result(object):
     def __init__(self):
         self.keys = set()
         self.counts = {"changed": 0, "locked": 0, "overflow": 0,
-                       "not_cleared": 0, "type_rows": 0}
+                       "not_cleared": 0, "type_rows": 0, "varies": 0,
+                       "deleted": 0, "restored": 0, "in_group": 0}
 
     def summary(self):
         """Short status-bar text, or empty when nothing worth saying."""
@@ -114,6 +161,17 @@ class Result(object):
         if c["type_rows"]:
             parts.append(u"type values also applied to {0} other row(s)"
                          .format(c["type_rows"]))
+        if c["varies"]:
+            parts.append(u"{0} cell(s) with differing values not copied"
+                         .format(c["varies"]))
+        if c["deleted"]:
+            parts.append(u"{0} element(s) marked for deletion; Save & Update "
+                         u"deletes them".format(c["deleted"]))
+        if c["restored"]:
+            parts.append(u"{0} element(s) restored".format(c["restored"]))
+        if c["in_group"]:
+            parts.append(u"{0} element(s) in model groups can't be deleted "
+                         u"here".format(c["in_group"]))
         return u"; ".join(parts)
 
 
@@ -164,42 +222,88 @@ class TableModel(object):
         self.schedule_name = schedule_name
         self.schedule_id = schedule_id
         self.edits = {}
+        self.deleted = set()       # element rows marked for deletion
+        self.delete_notes = {}     # element row -> why a save skipped it
         self.undo_stack = []
         self.redo_stack = []
         self._type_rows = {}
         for r, row in enumerate(rows):
             if row.type_id is not None:
                 self._type_rows.setdefault(row.type_id, []).append(r)
+        self.itemized = True
+        self.groups = []
+        self._group_of = []
+        self.set_itemized(True)
 
-    # ----- reading ----------------------------------------------------------
+    # ----- display rows -----------------------------------------------------
+
+    def set_itemized(self, itemized):
+        """One display row per element, or one per sort/group key."""
+        self.itemized = bool(itemized)
+        if self.itemized:
+            groups = [[r] for r in range(len(self.rows))]
+        else:
+            index, groups = {}, []
+            for r, row in enumerate(self.rows):
+                key = row.group_key
+                if key not in index:
+                    index[key] = len(groups)
+                    groups.append([])
+                groups[index[key]].append(r)
+        self.groups = groups
+        self._group_of = [0] * len(self.rows)
+        for g, members in enumerate(groups):
+            for r in members:
+                self._group_of[r] = g
+
+    def members(self, g):
+        """Element rows shown in display row g."""
+        return self.groups[g]
+
+    def group_of(self, r):
+        return self._group_of[r]
+
+    def display_keys(self, keys):
+        """Element keys (r, c) -> display keys (g, c)."""
+        return set((self._group_of[r], c) for r, c in keys)
+
+    def display_count(self):
+        return len(self.groups)
+
+    # ----- element-level reading --------------------------------------------
 
     def cell(self, r, c):
         return self.rows[r].cells[c]
 
-    def cell_text(self, r, c):
+    def _text(self, r, c):
         edit = self.edits.get((r, c))
         return edit.text if edit is not None else self.cell(r, c).text
 
-    def lock_reason(self, r, c):
-        """Why a cell can't be edited, or None."""
-        column, cell = self.columns[c], self.cell(r, c)
+    def _lock(self, r, c):
+        """Why an element's cell can't be edited, or None."""
+        column, cell, row = self.columns[c], self.cell(r, c), self.rows[r]
         if column.lock_reason:
             return column.lock_reason
+        if row.gone:
+            return GONE_LOCK
+        if r in self.deleted:
+            return DELETED_LOCK
         if cell.lock:
             return cell.lock
         if cell.kind not in V.EDITABLE_KINDS:
             return u"This kind of value can't be edited in v1."
         return None
 
-    def cell_state(self, r, c):
-        """'', edited, locked, owned, invalid, conflict, pending, skipped, left."""
+    def _state(self, r, c):
+        if r in self.deleted:
+            return u"deleted"
         edit = self.edits.get((r, c))
         if edit is not None:
             return u"edited" if edit.state == OK else edit.state
         row = self.rows[r]
-        if row.left:
+        if row.left or row.gone:
             return u"left"
-        if self.lock_reason(r, c):
+        if self._lock(r, c):
             return u"locked"
         if row.owner:
             return u"owned"
@@ -211,10 +315,15 @@ class TableModel(object):
             return 1
         return len(self._type_rows.get(row.type_id, [r]))
 
-    def tooltip(self, r, c):
-        """Hover text explaining a cell's state, or None."""
+    def _tooltip(self, r, c):
         lines = []
         row, column = self.rows[r], self.columns[c]
+        if r in self.deleted:
+            lines.append(u"Marked for deletion: Save & Update deletes this "
+                         u"element. Press Delete again or Ctrl+Z to restore "
+                         u"it.")
+            if r in self.delete_notes:
+                lines.append(u"Last save skipped it: " + self.delete_notes[r])
         edit = self.edits.get((r, c))
         if edit is not None:
             cell = self.cell(r, c)
@@ -224,19 +333,99 @@ class TableModel(object):
                 lines.append(edit.message)
             elif edit.state == PENDING:
                 lines.append(u"Checking this value with Revit...")
-        reason = self.lock_reason(r, c)
-        if reason:
+        reason = self._lock(r, c)
+        if reason and reason != DELETED_LOCK:
             lines.append(u"Locked: " + reason)
         if row.owner:
             lines.append(u"Owned by {0}. Edits may be skipped at save."
                          .format(row.owner))
-        if row.left:
+        if row.left and not row.gone:
             lines.append(u"No longer in this schedule. Refresh to remove.")
         if column.is_type and not reason:
             count = self.type_row_count(r)
             lines.append(u"Type parameter: affects {0} row(s) here and every "
                          u"instance of this type.".format(count))
         return u"\n".join(lines) if lines else None
+
+    # ----- display-level reading --------------------------------------------
+
+    def cell_text(self, g, c):
+        members = self.groups[g]
+        if self.columns[c].is_count:
+            return u"{0}".format(len(members))
+        first = self._text(members[0], c)
+        for r in members[1:]:
+            if self._text(r, c) != first:
+                return VARIES
+        return first
+
+    def lock_reason(self, g, c):
+        """Why a display cell can't be edited (every element locked), or
+        None. Elements locked inside an editable group are skipped."""
+        reasons = [self._lock(r, c) for r in self.groups[g]]
+        return reasons[0] if all(reasons) else None
+
+    def cell_state(self, g, c):
+        """'', edited, locked, owned, invalid, conflict, pending, skipped,
+        left, deleted."""
+        members = self.groups[g]
+        if len(members) == 1:
+            return self._state(members[0], c)
+        states = [self._state(r, c) for r in members]
+        present = set(states)
+        for state in STATE_PRIORITY:
+            if state in ALL_MEMBERS_STATES:
+                if all(s == state for s in states):
+                    return state
+            elif state in present:
+                return state
+        return u""
+
+    def tooltip(self, g, c):
+        """Hover text explaining a cell's state, or None."""
+        members = self.groups[g]
+        if len(members) == 1:
+            return self._tooltip(members[0], c)
+        n = len(members)
+        column = self.columns[c]
+        lines = [u"{0} elements share this row.".format(n)]
+        if self.cell_text(g, c) == VARIES:
+            lines.append(u"Their values differ. Typing or pasting a value "
+                         u"sets it on all of them.")
+        edited = [r for r in members if (r, c) in self.edits]
+        if edited:
+            lines.append(u"Edited on {0} of {1}.".format(len(edited), n))
+            messages = set(self.edits[(r, c)].message for r in edited)
+            messages.discard(u"")
+            lines.extend(sorted(messages)[:3])
+        reasons = [self._lock(r, c) for r in members]
+        locked = [x for x in reasons if x]
+        if locked and len(locked) == n:
+            if locked[0] != DELETED_LOCK:
+                lines.append(u"Locked: " + locked[0])
+        elif locked:
+            lines.append(u"{0} of {1} locked and left unchanged: {2}".format(
+                len(locked), n, locked[0]))
+        deleted = sum(1 for r in members if r in self.deleted)
+        if deleted:
+            lines.append(u"{0} of {1} marked for deletion.".format(deleted, n))
+        owners = sorted(set(self.rows[r].owner for r in members
+                            if self.rows[r].owner))
+        if owners:
+            lines.append(u"Some owned by {0}. Edits to them may be skipped "
+                         u"at save.".format(u", ".join(owners)))
+        if column.is_type and len(locked) < n:
+            lines.append(u"Type parameter: also changes every instance of "
+                         u"these types.")
+        return u"\n".join(lines)
+
+    def row_label(self, r):
+        """Short text naming an element row (first non-blank value)."""
+        for c, column in enumerate(self.columns):
+            text = self.cell(r, c).text
+            if text and not column.is_count and text != u"(calculated)":
+                return text
+        return u"{0}".format(self.rows[r].element_id)
 
     # ----- edit construction ------------------------------------------------
 
@@ -266,21 +455,18 @@ class TableModel(object):
         return Edit(parsed.raw, parsed.text, OK, base_raw=cell.raw)
 
     def _targets(self, r, c):
-        """Model rows a write to (r, c) affects: all rows of the type for
+        """Element rows a write to (r, c) affects: all rows of the type for
         type parameters, otherwise just r."""
         row = self.rows[r]
         if self.columns[c].is_type and row.type_id is not None:
             return self._type_rows.get(row.type_id, [r])
         return [r]
 
-    def _assign(self, r, c, spec, changes, result):
-        if self.lock_reason(r, c):
-            result.counts["locked"] += 1
-            return
+    def _assign_element(self, r, c, spec, changes, result):
         targets = self._targets(r, c)
         new = self._make_edit(r, c, spec)
         for rr in targets:
-            if rr != r and self.lock_reason(rr, c):
+            if rr != r and self._lock(rr, c):
                 continue
             key = (rr, c)
             old = self.edits.get(key)
@@ -292,29 +478,55 @@ class TableModel(object):
                 if new.same_as(old):
                     continue
                 self.edits[key] = new.copy()
-            if key not in changes:
+            first = key not in changes
+            if first:
                 changes[key] = old
             if rr != r:
-                result.counts["type_rows"] += 1
+                if first:
+                    result.counts["type_rows"] += 1
             else:
                 result.counts["changed"] += 1
             result.keys.add(key)
 
+    def _assign(self, g, c, spec, changes, result):
+        """Write a spec into display cell (g, c): every unlocked element."""
+        if spec is None:
+            result.counts["varies"] += 1
+            return
+        if self.lock_reason(g, c):
+            result.counts["locked"] += 1
+            return
+        for r in self.groups[g]:
+            if self._lock(r, c):
+                result.counts["locked"] += 1
+                continue
+            self._assign_element(r, c, spec, changes, result)
+
+    def _current(self, key):
+        if key[0] == "del":
+            return key[1] in self.deleted
+        return self.edits.get(key)
+
     def _commit(self, changes):
         if not changes:
             return
-        op = [(key, old, self.edits.get(key)) for key, old in changes.items()]
+        op = [(key, old, self._current(key)) for key, old in changes.items()]
         self.undo_stack.append(op)
         if len(self.undo_stack) > config.UNDO_DEPTH:
             self.undo_stack.pop(0)
         self.redo_stack = []
 
+    def _row_keys(self, r):
+        return [(r, c) for c in range(len(self.columns))]
+
     # ----- user operations --------------------------------------------------
 
-    def set_text(self, r, c, text):
-        """User typed into one cell."""
+    def set_text(self, g, c, text):
+        """User typed into one display cell."""
         result, changes = Result(), {}
-        self._assign(r, c, ("text", text), changes, result)
+        if text == VARIES and self.cell_text(g, c) == VARIES:
+            return result  # opened and closed the editor without typing
+        self._assign(g, c, ("text", text), changes, result)
         self._commit(changes)
         return result
 
@@ -332,8 +544,7 @@ class TableModel(object):
         self._commit(changes)
         return result
 
-    def source_spec(self, r, c):
-        """Value spec that copies a cell exactly (raw value when known)."""
+    def _source_spec(self, r, c):
         cell = self.cell(r, c)
         edit = self.edits.get((r, c))
         if edit is not None:
@@ -343,6 +554,18 @@ class TableModel(object):
         if cell.kind in V.EDITABLE_KINDS and cell.raw is not None:
             return ("raw", cell.kind, cell.raw, cell.text)
         return ("text", cell.text)
+
+    def source_spec(self, g, c):
+        """Value spec that copies a display cell exactly (raw value when
+        known), or None when its elements differ."""
+        members = self.groups[g]
+        if self.columns[c].is_count:
+            return ("text", self.cell_text(g, c))
+        first = self._source_spec(members[0], c)
+        for r in members[1:]:
+            if self._source_spec(r, c) != first:
+                return None
+        return first
 
     def fill(self, selected, vis_rows, vis_cols, direction):
         """Ctrl+D (direction 'down') or Ctrl+R ('right')."""
@@ -384,16 +607,20 @@ class TableModel(object):
                      for vr in range(s_top, s_bottom + 1)]
         for line in lines:
             first_vr, first_vc = line[0]
-            r0, c0 = vis_rows[first_vr], vis_cols[first_vc]
+            g0, c0 = vis_rows[first_vr], vis_cols[first_vc]
             specs = [self.source_spec(vis_rows[vr], vis_cols[vc])
                      for vr, vc in line]
-            value_at = line_filler(specs, self.cell(r0, c0).kind, invert)
             if vertical:
                 cells = [(vr, first_vc) for vr in range(t_top, t_bottom + 1)
                          if not s_top <= vr <= s_bottom]
             else:
                 cells = [(first_vr, vc) for vc in range(t_left, t_right + 1)
                          if not s_left <= vc <= s_right]
+            if any(spec is None for spec in specs):
+                result.counts["varies"] += len(cells)
+                continue
+            kind = self.cell(self.groups[g0][0], c0).kind
+            value_at = line_filler(specs, kind, invert)
             for vr, vc in cells:
                 k = (vr - first_vr) if vertical else (vc - first_vc)
                 self._assign(vis_rows[vr], vis_cols[vc], value_at(k), changes,
@@ -402,21 +629,47 @@ class TableModel(object):
         return result
 
     def clear(self, selected, vis_rows, vis_cols):
-        """Delete key: blank text cells; other kinds can't be blank."""
+        """Delete key on cells: blank text cells; other kinds can't be blank."""
         result, changes = Result(), {}
         for vr, vc in selected:
-            r, c = vis_rows[vr], vis_cols[vc]
-            if self.lock_reason(r, c):
+            g, c = vis_rows[vr], vis_cols[vc]
+            if self.lock_reason(g, c):
                 result.counts["locked"] += 1
-            elif self.cell(r, c).kind != V.KIND_STRING:
+            elif self.cell(self.groups[g][0], c).kind != V.KIND_STRING:
                 result.counts["not_cleared"] += 1
             else:
-                self._assign(r, c, ("text", u""), changes, result)
+                self._assign(g, c, ("text", u""), changes, result)
+        self._commit(changes)
+        return result
+
+    def toggle_delete(self, display_rows):
+        """Delete key on whole rows: mark their elements for deletion, or
+        restore them when every one is already marked. One undo step."""
+        result, changes = Result(), {}
+        members = [r for g in display_rows for r in self.groups[g]
+                   if not self.rows[r].gone]
+        restore = bool(members) and all(r in self.deleted for r in members)
+        for r in members:
+            key = ("del", r)
+            if restore:
+                self.deleted.discard(r)
+                result.counts["restored"] += 1
+            elif r in self.deleted:
+                continue
+            elif self.rows[r].in_group:
+                result.counts["in_group"] += 1
+                continue
+            else:
+                self.deleted.add(r)
+                result.counts["deleted"] += 1
+            changes[key] = restore
+            result.keys.update(self._row_keys(r))
         self._commit(changes)
         return result
 
     def copy_block(self, selected, vis_rows, vis_cols):
-        """Bounding block of the selection as (texts, specs)."""
+        """Bounding block of the selection as (texts, specs). Cells whose
+        elements differ copy as blank text and paste as nothing."""
         if not selected:
             return [], []
         top = min(vr for vr, _ in selected)
@@ -429,9 +682,10 @@ class TableModel(object):
             text_row, spec_row = [], []
             for vc in range(left, right + 1):
                 if (vr, vc) in chosen:
-                    r, c = vis_rows[vr], vis_cols[vc]
-                    text_row.append(self.cell_text(r, c))
-                    spec_row.append(self.source_spec(r, c))
+                    g, c = vis_rows[vr], vis_cols[vc]
+                    text = self.cell_text(g, c)
+                    text_row.append(u"" if text == VARIES else text)
+                    spec_row.append(self.source_spec(g, c))
                 else:
                     text_row.append(u"")
                     spec_row.append(("text", u""))
@@ -443,6 +697,13 @@ class TableModel(object):
         result = Result()
         for key, old, new in op:
             target = new if use_new else old
+            if key[0] == "del":
+                if target:
+                    self.deleted.add(key[1])
+                else:
+                    self.deleted.discard(key[1])
+                result.keys.update(self._row_keys(key[1]))
+                continue
             if target is None:
                 self.edits.pop(key, None)
             else:
@@ -472,14 +733,16 @@ class TableModel(object):
     # ----- parsing through Revit --------------------------------------------
 
     def pending_parses(self):
-        """[(r, c, text)] for doubles waiting to be parsed by Revit."""
+        """[(r, c, text)] for doubles waiting to be parsed by Revit
+        (element keys)."""
         return [(r, c, e.text) for (r, c), e in self.edits.items()
                 if e.state == PENDING]
 
     def apply_parse(self, parsed):
         """Apply {(r, c): (ok, raw, text, message)} from Revit's parser.
 
-        Ignores results for cells edited again since the request.
+        Keys are element keys. Ignores results for cells edited again since
+        the request.
         """
         result = Result()
         for key, (ok, raw, text, message) in parsed.items():
@@ -506,18 +769,23 @@ class TableModel(object):
 
     # ----- saving -----------------------------------------------------------
 
+    def _skips_save(self, r):
+        return r in self.deleted or self.rows[r].gone
+
     def invalid_count(self):
-        return sum(1 for e in self.edits.values() if e.state == INVALID)
+        return sum(1 for (r, _), e in self.edits.items()
+                   if e.state == INVALID and not self._skips_save(r))
 
     def save_items(self):
         """Edits to write, one per (target element, column).
 
         A type parameter edited on several rows of one type is one item.
+        Edits on rows marked for deletion are left out.
         """
         items, by_key = [], {}
         for (r, c) in sorted(self.edits):
             edit = self.edits[(r, c)]
-            if edit.state not in SAVEABLE_STATES:
+            if edit.state not in SAVEABLE_STATES or self._skips_save(r):
                 continue
             row, column, cell = self.rows[r], self.columns[c], self.cell(r, c)
             is_type = column.is_type and row.type_id is not None
@@ -538,15 +806,31 @@ class TableModel(object):
             items.append(item)
         return items
 
+    def delete_items(self):
+        """Elements to delete, one item per marked row."""
+        items = []
+        for r in sorted(self.deleted):
+            row = self.rows[r]
+            if row.gone:
+                continue
+            items.append({"key": u"del:{0}".format(row.element_id),
+                          "element_id": row.element_id,
+                          "unique_id": row.unique_id,
+                          "label": self.row_label(r), "rows": [r]})
+        return items
+
     def pending_count(self):
-        """Edits the counter shows: save items plus invalid cells."""
-        return len(self.save_items()) + self.invalid_count()
+        """What the counter shows: save items, deletions, invalid cells."""
+        return (len(self.save_items()) + len(self.delete_items())
+                + self.invalid_count())
 
     def apply_save_results(self, results, present_ids=None):
         """Apply writer results {item key: dict(status, reason, raw, text)}.
 
         Saved items update the model value and drop their edits; skipped or
-        failed items keep their edits, marked with the reason.
+        failed items keep their edits, marked with the reason. Deleted
+        elements become read-only "gone" rows; skipped deletions stay
+        marked, with the reason in the tooltip.
         """
         result = Result()
         for item in self.save_items():
@@ -566,13 +850,26 @@ class TableModel(object):
                         self.edits[key] = edit.copy(
                             state=SKIPPED, message=outcome.get("reason", u""))
                 result.keys.add(key)
+        for item in self.delete_items():
+            outcome = results.get(item["key"])
+            if outcome is None:
+                continue
+            r = item["rows"][0]
+            if outcome["status"] == "deleted":
+                self.rows[r].gone = True
+                self.deleted.discard(r)
+                self.delete_notes.pop(r, None)
+                for key in self._row_keys(r):
+                    self.edits.pop(key, None)
+            else:
+                self.delete_notes[r] = outcome.get("reason", u"")
+            result.keys.update(self._row_keys(r))
         if present_ids is not None:
             for r, row in enumerate(self.rows):
                 left = row.element_id not in present_ids
                 if left != row.left:
                     row.left = left
-                    for c in range(len(self.columns)):
-                        result.keys.add((r, c))
+                    result.keys.update(self._row_keys(r))
         self.clear_history()
         return result
 
@@ -595,7 +892,8 @@ class TableModel(object):
     # ----- refresh ----------------------------------------------------------
 
     def carry_edits_from(self, old):
-        """Re-apply `old` model's edits to this freshly read model.
+        """Re-apply `old` model's edits and deletion marks to this freshly
+        read model.
 
         Edits whose model value is unchanged carry over as they were; edits
         whose model value changed become conflicts. Returns (kept, conflicts,
@@ -608,7 +906,7 @@ class TableModel(object):
         for (r, c), edit in old.edits.items():
             new_r = rows_by_uid.get(old.rows[r].unique_id)
             new_c = cols_by_field.get(old.columns[c].field_id)
-            if new_r is None or new_c is None or self.lock_reason(new_r, new_c):
+            if new_r is None or new_c is None or self._lock(new_r, new_c):
                 dropped += 1
                 continue
             cell = self.cell(new_r, new_c)
@@ -622,4 +920,14 @@ class TableModel(object):
                              u"it. Skipped unless you choose to keep your "
                              u"values.".format(cell.text)))
                 conflicts += 1
+        # After the edits: a marked row locks its cells.
+        for r in old.deleted:
+            new_r = rows_by_uid.get(old.rows[r].unique_id)
+            if new_r is None or old.rows[r].gone or self.rows[new_r].in_group:
+                dropped += 1
+                continue
+            self.deleted.add(new_r)
+            if r in old.delete_notes:
+                self.delete_notes[new_r] = old.delete_notes[r]
+            kept += 1
         return kept, conflicts, dropped

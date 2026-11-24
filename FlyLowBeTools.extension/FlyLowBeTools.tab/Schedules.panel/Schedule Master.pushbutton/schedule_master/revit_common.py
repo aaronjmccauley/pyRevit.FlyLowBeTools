@@ -13,7 +13,7 @@ from Autodesk.Revit.DB import (
 )
 import clr
 
-from schedule_editor import values as V
+from schedule_master import values as V
 
 
 def eid_value(element_id):
