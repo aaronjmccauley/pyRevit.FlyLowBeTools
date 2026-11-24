@@ -51,6 +51,7 @@ from System.Windows import Visibility
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+from flylow_ui import palette as house  # noqa: E402  (extension lib/, on every bundle's path)
 from valet_folders import (  # noqa: E402
     FolderFilter, format_excluded, lib_key, norm_rel, parse_excluded,
     split_rules, walk,
@@ -819,6 +820,10 @@ PALETTES = {
     },
 }
 
+# The house tagline magenta (docs/ui-standards.md); the only magenta here.
+for _name in PALETTES:
+    PALETTES[_name]["Tagline"] = house.MAGENTA[_name]
+
 _BRUSHES = {}   # palette name -> {key: brush}
 CURRENT = {"palette": "light"}
 
@@ -1290,6 +1295,9 @@ MAIN_XAML = """
     </Grid>
 
     <DockPanel Grid.Row="2" Margin="0,8,0,0">
+      <!-- House tagline, bottom-right (docs/ui-standards.md section 4) -->
+      <TextBlock DockPanel.Dock="Right" Text="Fly Low, Be Cool" FontSize="10" Margin="16,0,0,0"
+                 Foreground="{DynamicResource Tagline}" VerticalAlignment="Bottom" IsHitTestVisible="False"/>
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="10,0,0,0">
         <TextBlock Text="Size" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource SubFg}"/>
         <Slider x:Name="size_sl" Width="140" Minimum="64" Maximum="256" SmallChange="8" LargeChange="32"
