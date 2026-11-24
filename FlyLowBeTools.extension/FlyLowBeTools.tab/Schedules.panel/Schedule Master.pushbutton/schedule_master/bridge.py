@@ -50,7 +50,7 @@ class Bridge(IExternalEventHandler):
                                           .format(name, traceback.format_exc()))
 
     def GetName(self):
-        return "Schedule Editor"
+        return "Schedule Master"
 
     def dispose(self):
         if self.event is not None:

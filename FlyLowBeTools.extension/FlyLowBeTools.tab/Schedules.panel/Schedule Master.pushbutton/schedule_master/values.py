@@ -1,7 +1,7 @@
 """Value kinds, parsing and comparison. Pure Python, 2/3 compatible."""
 from __future__ import division
 
-from schedule_editor import config
+from schedule_master import config
 
 KIND_STRING = "string"
 KIND_INTEGER = "integer"

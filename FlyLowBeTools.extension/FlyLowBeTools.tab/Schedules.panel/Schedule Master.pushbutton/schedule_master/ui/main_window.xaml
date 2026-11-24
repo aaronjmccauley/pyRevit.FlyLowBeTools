@@ -1,6 +1,6 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Schedule Editor"
+        Title="Schedule Master"
         Width="1200" Height="760" MinWidth="720" MinHeight="420"
         WindowStartupLocation="CenterScreen"
         ShowInTaskbar="False"
@@ -13,7 +13,9 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="240"/>
+                <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
@@ -27,18 +29,24 @@
                                TextTrimming="CharacterEllipsis" MaxWidth="360"/>
                 </DockPanel>
             </Button>
-            <Button x:Name="RefreshButton" Grid.Column="1" Content="Refresh" Click="on_refresh"
+            <CheckBox x:Name="SyncBox" Grid.Column="1" Content="Sync" Margin="0,0,12,0"
+                      Checked="on_sync_changed" Unchecked="on_sync_changed"
+                      ToolTip="Follow Revit: load whichever schedule becomes the active view. Off: the editor stays on the schedule you picked."/>
+            <Button x:Name="RefreshButton" Grid.Column="2" Content="Refresh" Click="on_refresh"
                     ToolTip="Reload values from the model (F5). Unsaved edits are kept."/>
-            <Grid Grid.Column="2" Margin="6,0,0,0">
+            <Grid Grid.Column="3" Margin="6,0,0,0">
                 <TextBox x:Name="FilterBox" TextChanged="on_filter_changed"
                          ToolTip="Show only rows containing this text. Never changes the model."/>
                 <TextBlock x:Name="FilterHint" Text="Filter rows" Margin="8,0,0,0"
                            VerticalAlignment="Center" IsHitTestVisible="False"
                            Style="{DynamicResource Muted}"/>
             </Grid>
-            <TextBlock x:Name="PendingText" Grid.Column="4" VerticalAlignment="Center"
+            <CheckBox x:Name="ItemizeBox" Grid.Column="4" Content="Itemize every instance"
+                      Margin="12,0,0,0" Checked="on_itemize_changed" Unchecked="on_itemize_changed"
+                      ToolTip="On: one row per element. Off: elements with the same sort/group values share a row, as in Revit; editing a shared row changes every element in it. Display only: the schedule itself isn't changed."/>
+            <TextBlock x:Name="PendingText" Grid.Column="6" VerticalAlignment="Center"
                        Margin="0,0,12,0" Style="{DynamicResource Muted}" Text="No edits"/>
-            <Button x:Name="SaveButton" Grid.Column="5" Content="Save &amp; Update"
+            <Button x:Name="SaveButton" Grid.Column="7" Content="Save &amp; Update"
                     Click="on_save" Style="{DynamicResource AccentButton}" Margin="0"
                     ToolTip="Review and write your edits to the model (Ctrl+S)."/>
         </Grid>
@@ -58,6 +66,16 @@
 
         <!-- Status bar -->
         <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0" LastChildFill="True">
+            <!-- Keyboard hint for what's selected; "?" lists every shortcut -->
+            <Border x:Name="HelpMark" DockPanel.Dock="Left" Width="16" Height="16" CornerRadius="8"
+                    BorderThickness="1" BorderBrush="{DynamicResource FgMuted}" Margin="0,0,6,0"
+                    VerticalAlignment="Center" Background="Transparent"
+                    ToolTipService.ShowDuration="60000" ToolTipService.InitialShowDelay="100">
+                <TextBlock Text="?" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Style="{DynamicResource Muted}"/>
+            </Border>
+            <TextBlock x:Name="HintText" DockPanel.Dock="Left" Margin="0,0,16,0"
+                       Style="{DynamicResource Muted}"/>
             <TextBlock x:Name="StatusDoc" DockPanel.Dock="Left" Style="{DynamicResource Muted}"/>
             <TextBlock x:Name="StatusRows" DockPanel.Dock="Left" Margin="16,0,0,0"
                        Style="{DynamicResource Muted}"/>
@@ -81,6 +99,7 @@
                       SelectionMode="Extended"
                       ClipboardCopyMode="None"
                       HeadersVisibility="All"
+                      RowHeaderWidth="18"
                       GridLinesVisibility="All"
                       EnableRowVirtualization="True"
                       EnableColumnVirtualization="True"

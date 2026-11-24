@@ -5,7 +5,7 @@ In-house pyRevit tools for Revit 2025 (pyRevit 6.4, IronPython 2.7), packaged as
 | Tool | Panel | What it does | Docs |
 | --- | --- | --- | --- |
 | Valet Lite (v2.2.0) | Library | Family browser: search office libraries with thumbnails, load only the types you need, place them or drag them into a view | [docs/valet-lite.md](docs/valet-lite.md) |
-| Schedule Editor (v1.2.0) | Schedules | Edit a schedule in an Excel-style grid (paste, fill down, undo) and save as one reviewed Revit undo step, safely in workshared models | [docs/schedule-editor.md](docs/schedule-editor.md) |
+| Schedule Master (v2.0.0) | Schedules | Edit a schedule in an Excel-style grid (paste, fill down, delete rows, undo) and save as one reviewed Revit undo step, safely in workshared models | [docs/schedule-master.md](docs/schedule-master.md) |
 
 ## Install
 
@@ -21,7 +21,7 @@ To update, pull or re-download, then reload pyRevit. Reloading matters: both too
 FlyLowBeTools.extension/          the pyRevit extension (only this is loaded by pyRevit)
   FlyLowBeTools.tab/
     Library.panel/ValetLite.pushbutton/
-    Schedules.panel/Schedule Editor.pushbutton/
+    Schedules.panel/Schedule Master.pushbutton/
   lib/flylow_ui/                  shared UI palette, importable by every tool
 docs/                             one page per tool
   handoffs/                       dated session handoff notes (YYYY.MM.DD Handoff - <Tool>.md)
@@ -48,4 +48,4 @@ python3 -m pytest
 
 ## Versions and history
 
-Tools are versioned separately. Tags are prefixed with the tool name (`schedule-editor-v1.0.0`, `valet-lite-v2.2.0`). Each tool keeps its original history: Valet Lite came from `aaronjmccauley/Valet-Lite` and Schedule Editor from its own repository.
+Tools are versioned separately. Tags are prefixed with the tool name (`schedule-master-v2.0.0`, `valet-lite-v2.2.0`; Schedule Master's tags up to v1.2.0 use its old name, `schedule-editor-v1.2.0`). Each tool keeps its original history: Valet Lite came from `aaronjmccauley/Valet-Lite` and Schedule Master (then Schedule Editor) from its own repository.

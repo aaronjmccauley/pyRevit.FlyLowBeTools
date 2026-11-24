@@ -27,6 +27,7 @@
     <SolidColorBrush x:Key="StatePending" Color="#26364A"/>
     <SolidColorBrush x:Key="StateSkipped" Color="#4A2F1C"/>
     <SolidColorBrush x:Key="StateLeft" Color="#333333"/>
+    <SolidColorBrush x:Key="StateDeleted" Color="#3D2A30"/>
     <SolidColorBrush x:Key="InvalidBorder" Color="#E5534B"/>
 
     <!-- Buttons -->
@@ -148,11 +149,17 @@
         <Setter Property="Padding" Value="6,5"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
+    <!-- Width comes from DataGrid.RowHeaderWidth. Content shows a grouped
+         row's element count (the "_n" column of the editor's table). -->
     <Style TargetType="DataGridRowHeader">
         <Setter Property="Background" Value="{DynamicResource Header}"/>
+        <Setter Property="Foreground" Value="{DynamicResource FgMuted}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource GridLine}"/>
         <Setter Property="BorderThickness" Value="0,0,1,1"/>
-        <Setter Property="Width" Value="18"/>
+        <Setter Property="FontSize" Value="10"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="Content" Value="{Binding _n}"/>
+        <Setter Property="ToolTip" Value="Click to select the row. Double-click to show it in Revit."/>
     </Style>
     <Style x:Key="BaseCell" TargetType="DataGridCell">
         <Setter Property="BorderThickness" Value="1"/>

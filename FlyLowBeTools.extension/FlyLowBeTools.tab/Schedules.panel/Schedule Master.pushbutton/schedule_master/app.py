@@ -4,8 +4,8 @@ from Autodesk.Revit.DB import ViewSchedule
 
 from pyrevit import forms
 
-from schedule_editor.revit_common import eid_value
-from schedule_editor.revit_reader import is_eligible
+from schedule_master.revit_common import eid_value
+from schedule_master.revit_reader import is_eligible
 
 _window = None
 
@@ -47,12 +47,12 @@ def launch(uiapp):
         return
     doc = uidoc.Document
     if doc.IsFamilyDocument:
-        forms.alert("Schedule Editor works in project files, not families.")
+        forms.alert("Schedule Master works in project files, not families.")
         return
     if doc.IsReadOnly:
         forms.alert("This document is read-only.")
         return
 
-    from schedule_editor.ui.main_window import MainWindow
+    from schedule_master.ui.main_window import MainWindow
     _window = MainWindow(uiapp, doc, _start_schedule(uidoc), on_gone=_forget)
     _window.show()

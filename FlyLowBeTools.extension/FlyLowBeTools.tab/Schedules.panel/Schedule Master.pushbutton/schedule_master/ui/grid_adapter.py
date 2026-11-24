@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
 """TableModel <-> WPF DataGrid. IronPython only.
 
-The grid binds to a .NET DataTable: column "_r" holds the model row index,
-"c{i}" the display text of model column i and "s{i}" its cell state, which
-per-column cell styles turn into tints. A DataTable is used (rather than
+The grid binds to a .NET DataTable: column "_r" holds the model's display
+row index (one element, or a group when not itemized), "_n" the group size
+shown in the row header, "c{i}" the display text of model column i and
+"s{i}" its cell state, which per-column cell styles turn into tints (and a
+strikethrough for rows marked for deletion). A DataTable is used (rather than
 the spike's faster list rows) because it raises change notifications and
 supports in-place editing, sorting and filtering without extra plumbing.
 This is the only module a future web grid would replace.
@@ -12,13 +14,16 @@ import clr
 from System import Int32, Object, String, Array
 from System.Data import DataTable
 from System.Windows import FrameworkElement, Setter, Style, Thickness, Trigger
-from System.Windows import DataTrigger, DynamicResourceExtension, EventSetter
+from System.Windows import (
+    DataTrigger, DynamicResourceExtension, EventSetter, TextDecorations,
+)
 from System.Windows.Controls import (
-    Control, DataGridCell, DataGridLength, DataGridTextColumn, ToolTipEventHandler,
+    Control, DataGridCell, DataGridLength, DataGridTextColumn, TextBlock,
+    ToolTipEventHandler,
 )
 from System.Windows.Data import Binding, BindingMode, UpdateSourceTrigger
 
-from schedule_editor import config
+from schedule_master import config
 
 
 def _col_name(c):
@@ -56,7 +61,7 @@ class GridAdapter(object):
             trigger.Value = state
             trigger.Setters.Add(Setter(Control.BackgroundProperty,
                                        DynamicResourceExtension(brush_key)))
-            if state in ("locked", "left"):
+            if state in ("locked", "left", "deleted"):
                 trigger.Setters.Add(Setter(Control.ForegroundProperty,
                                            DynamicResourceExtension("FgLocked")))
             if state == "invalid":
@@ -80,11 +85,23 @@ class GridAdapter(object):
                                       ToolTipEventHandler(self.tooltip_handler)))
         return style
 
+    def _text_style(self, c):
+        """Strike through the text of rows marked for deletion."""
+        style = Style(clr.GetClrType(TextBlock))
+        trigger = DataTrigger()
+        trigger.Binding = Binding(_state_name(c))
+        trigger.Value = u"deleted"
+        trigger.Setters.Add(Setter(TextBlock.TextDecorationsProperty,
+                                   TextDecorations.Strikethrough))
+        style.Triggers.Add(trigger)
+        return style
+
     def build(self, model):
         """Create the DataTable and grid columns for a model."""
         self.model = model
         table = DataTable()
         table.Columns.Add("_r", clr.GetClrType(Int32))
+        table.Columns.Add("_n", clr.GetClrType(String))
         for c in range(len(model.columns)):
             table.Columns.Add(_col_name(c), clr.GetClrType(String))
         for c in range(len(model.columns)):
@@ -93,10 +110,13 @@ class GridAdapter(object):
         n = len(model.columns)
         self.datarows = []
         table.BeginLoadData()
-        for r in range(len(model.rows)):
-            values = [r]
-            values.extend(model.cell_text(r, c) for c in range(n))
-            values.extend(model.cell_state(r, c) for c in range(n))
+        grouped = False
+        for g in range(model.display_count()):
+            size = len(model.members(g))
+            grouped = grouped or size > 1
+            values = [g, u"{0}".format(size) if size > 1 else u""]
+            values.extend(model.cell_text(g, c) for c in range(n))
+            values.extend(model.cell_state(g, c) for c in range(n))
             row = table.NewRow()
             row.ItemArray = Array[Object](values)
             table.Rows.Add(row)
@@ -123,19 +143,26 @@ class GridAdapter(object):
                                                        width)))
             grid_column.IsReadOnly = bool(column.lock_reason)
             grid_column.CellStyle = self._cell_style(c, bool(column.lock_reason))
+            grid_column.ElementStyle = self._text_style(c)
             grid.Columns.Add(grid_column)
+        # The row header shows how many elements a grouped row holds.
+        grid.RowHeaderWidth = 34 if grouped else 18
         self.table = table
         grid.ItemsSource = table.DefaultView
 
     # ----- sync --------------------------------------------------------------
 
     def refresh_keys(self, keys):
-        """Write model text and state for (r, c) keys into the table."""
+        """Write model text and state for element keys (r, c) into the
+        table, through the display rows that show them."""
+        self._refresh_display(self.model.display_keys(keys))
+
+    def _refresh_display(self, keys):
         model = self.model
-        for r, c in keys:
-            row = self.datarows[r]
-            text = model.cell_text(r, c)
-            state = model.cell_state(r, c)
+        for g, c in keys:
+            row = self.datarows[g]
+            text = model.cell_text(g, c)
+            state = model.cell_state(g, c)
             if row[_col_name(c)] != text:
                 row[_col_name(c)] = text
             if row[_state_name(c)] != state:
@@ -143,8 +170,8 @@ class GridAdapter(object):
 
     def refresh_all(self):
         n = len(self.model.columns)
-        self.refresh_keys([(r, c) for r in range(len(self.model.rows))
-                           for c in range(n)])
+        self._refresh_display([(g, c) for g in range(self.model.display_count())
+                               for c in range(n)])
 
     # ----- coordinates -------------------------------------------------------
 
@@ -155,7 +182,7 @@ class GridAdapter(object):
 
     @staticmethod
     def row_index(item):
-        """Model row index of a grid item (DataRowView)."""
+        """Display row index of a grid item (DataRowView)."""
         return int(item["_r"])
 
     def visible_rows(self):

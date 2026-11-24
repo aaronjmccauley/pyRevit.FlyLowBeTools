@@ -1,4 +1,4 @@
-"""Generate the Schedule Editor ribbon icons: a 4 x 3 cell grid.
+"""Generate the Schedule Master ribbon icons: a 4 x 3 cell grid.
 
 Run with CPython 3 and Pillow (off firm machines):
     python3 dev/make_icons.py
@@ -39,7 +39,7 @@ THEMES = {
 HERE = os.path.dirname(os.path.abspath(__file__))
 TARGETS = [os.path.join(HERE, "..", "FlyLowBeTools.extension",
                        "FlyLowBeTools.tab", "Schedules.panel",
-                       "Schedule Editor.pushbutton")]
+                       "Schedule Master.pushbutton")]
 
 
 def draw_icon(colors):

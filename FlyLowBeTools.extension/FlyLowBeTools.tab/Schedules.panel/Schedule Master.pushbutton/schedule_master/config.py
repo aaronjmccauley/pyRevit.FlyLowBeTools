@@ -1,9 +1,12 @@
 """Every threshold, name and colour in one place. Pure Python."""
 
-APP_NAME = "Schedule Editor"
+APP_NAME = "Schedule Master"
+
+# pyRevit config option that remembers the Sync toggle.
+SYNC_OPTION = "sync_active_view"
 # Prefix of every transaction the tool creates. doc_watch ignores commits
 # that start with it, so the tool's own saves don't raise the stale banner.
-TRANSACTION_PREFIX = "Schedule Editor"
+TRANSACTION_PREFIX = "Schedule Master"
 
 # Worksharing: suggest Synchronize with Central after a save that borrows
 # more than this many elements.
@@ -44,6 +47,7 @@ PALETTES = {
         "StateOwned": "#3A2F45", "StateInvalid": "#5A2326",
         "StateConflict": "#55441B", "StatePending": "#26364A",
         "StateSkipped": "#4A2F1C", "StateLeft": "#333333",
+        "StateDeleted": "#3D2A30",
         "InvalidBorder": "#E5534B",
     },
     "light": {
@@ -59,6 +63,7 @@ PALETTES = {
         "StateOwned": "#EFE6F7", "StateInvalid": "#FBE0E0",
         "StateConflict": "#FBEFCF", "StatePending": "#E8F0FA",
         "StateSkipped": "#FBE6D6", "StateLeft": "#EEEEEE",
+        "StateDeleted": "#F4E3E8",
         "InvalidBorder": "#D1242F",
     },
 }
@@ -73,4 +78,5 @@ STATE_BRUSHES = {
     "pending": "StatePending",
     "skipped": "StateSkipped",
     "left": "StateLeft",
+    "deleted": "StateDeleted",
 }

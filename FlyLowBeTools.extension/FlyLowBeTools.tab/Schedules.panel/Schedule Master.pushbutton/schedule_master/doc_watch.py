@@ -11,9 +11,9 @@ from Autodesk.Revit.DB.Events import (
 )
 from Autodesk.Revit.UI.Events import ViewActivatedEventArgs
 
-from schedule_editor import config
-from schedule_editor.revit_common import eid_value
-from schedule_editor.revit_reader import is_eligible
+from schedule_master import config
+from schedule_master.revit_common import eid_value
+from schedule_master.revit_reader import is_eligible
 
 OWN_OPERATIONS = ("TransactionCommitted", "TransactionRolledBack",
                   "TransactionGroupRolledBack")

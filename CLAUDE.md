@@ -9,7 +9,8 @@ Full standard: [docs/ui-standards.md](docs/ui-standards.md). The non-negotiables
 - **Colours come from `flylow_ui.palette`** (`FlyLowBeTools.extension/lib/flylow_ui/palette.py`). Never hard-code a hex value in a tool.
 - **Magenta only in two places:** ribbon icons and the "Fly Low, Be Cool" tagline. Dark theme `#FF5CD6`, light theme `#B5158F`. Nowhere else.
 - **Ribbon icons:** monochrome magenta line art, transparent background, 96 × 96 px, as `icon.png` (light) and `icon.dark.png` (dark).
-- **Windows:** neutral, follow Revit's light/dark theme (dark default), Schedule Editor's palette and state-colour meanings.
+- **Windows:** neutral, follow Revit's light/dark theme (dark default), Schedule Master's palette and state-colour meanings.
+- **Keyboard hints:** any tool with keyboard shortcuts shows a context hint bottom-left plus a "?" listing every shortcut (see docs/ui-standards.md §5).
 - **Tagline:** small magenta text "Fly Low, Be Cool" in the bottom-right corner of every main window (not dialogs). Uses the `Tagline` brush.
 
 Existing tools predate these rules; update them only when asked.

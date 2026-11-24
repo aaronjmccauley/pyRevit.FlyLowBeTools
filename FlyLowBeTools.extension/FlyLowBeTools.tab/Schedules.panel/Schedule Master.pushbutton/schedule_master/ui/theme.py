@@ -8,7 +8,7 @@ from System.Windows.Interop import WindowInteropHelper
 from System.Windows.Markup import XamlReader
 from System.Windows.Media import ColorConverter, SolidColorBrush
 
-from schedule_editor import config
+from schedule_master import config
 
 STYLES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                            "styles.xaml")
