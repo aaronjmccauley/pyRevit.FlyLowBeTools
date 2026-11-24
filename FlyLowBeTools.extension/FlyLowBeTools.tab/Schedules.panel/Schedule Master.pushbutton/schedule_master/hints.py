@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """Keyboard hints for the status bar. Pure Python.
 
 The window shows the hint for what's selected in the bottom-left corner,
