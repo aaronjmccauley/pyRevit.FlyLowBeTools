@@ -1,143 +1,136 @@
-# Rename&Dup (spec)
+# Rename&Dup
 
-**Status:** draft spec, not built yet. Targets Revit 2025, pyRevit 6.4, IronPython 2.7.
+Duplicate and rename Project Browser items in one window. Tick the views, sheets, legends or schedules you want, choose how Revit should copy them, set the naming rules, check the live preview and click **Duplicate**. It can also rename items without copying them.
 
-Rename&Dup duplicates and renames items from the Project Browser in one window. Pick the items, choose how Revit should duplicate them, set the naming rules, check the live preview and click **Run**. It can also rename items without duplicating them.
+The usual job takes three steps: select items in the Project Browser, open Rename&Dup, type a suffix, then click Duplicate. The window remembers your last settings, so a repeat job is open and click.
 
-**Goal:** few clicks. Open it with the items already selected, type a suffix, click Run. That is the whole flow for the common case.
+Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 1.0.0.
 
-## 1. What it works on
+## Install
 
-The tool looks at the selection and shows only the options that apply. You never pick the item type yourself.
+Rename&Dup is part of the FlyLowBeTools extension (see the repo README). It's the **Rename&Dup** button on the **Views** panel, in the folder `FlyLowBeTools.tab/Views.panel/RenameDup.pushbutton`. It uses two shared packages from the extension's `lib/` folder: `flylow_rename` (the rename engine) and `flylow_ui` (colours and theme).
 
-| Kind | Duplicate options | Rename | Phase |
-| --- | --- | --- | --- |
-| Views (plans, ceiling plans, sections, elevations, 3D, drafting, area plans) | Duplicate / With Detailing / As Dependent | Name | 1 |
-| Legends | Duplicate / With Detailing | Name | 1 |
-| Schedules | Duplicate | Name | 1 |
-| Sheets | Empty sheet / With sheet detailing, then views on the sheet: none / Duplicate / With Detailing / As Dependent | Number and name, separately | 1 |
-| Family types, group types | Duplicate type | Name | 2 |
-| Families, groups (rename only) | n/a | Name | 2 |
+After pulling an update, click pyRevit → **Reload**.
 
-- An option is offered only if Revit allows it for that item (`View.CanViewBeDuplicated`). If an option isn't allowed for some of the selected items, it is greyed out for those rows, with a tooltip saying why.
-- **Mixed selection:** the Options area shows one short section for each kind present (for example "Views" and "Sheets"), and nothing for kinds that aren't selected.
-- Linked files, revisions, levels and grids are out of scope.
-
-## 2. Flow
+## Use
 
 ```
 ┌ Rename&Dup ─────────────────────────────────────────────────────────┐
-│ Mode: (•) Duplicate  ( ) Rename only          Copies of each: [ 1 ] │
+│ Mode [Duplicate|Rename only]    Copies of each [1]                  │
 ├──────────────────────┬──────────────────────────────────────────────┤
-│ ITEMS                │ OPTIONS (only kinds in the selection)        │
-│ [filter...........]  │  Views:  (•) Duplicate ( ) Detailing ( ) Dep │
-│ ☑ Level 1 - Plan     │  Sheets: (•) With detailing  Views: Duplicate│
-│ ☑ Level 2 - Plan     ├──────────────────────────────────────────────┤
-│ ☑ A101 - Plans       │ RENAME                                       │
-│ ☐ A102 - Elevations  │  Prefix [     ]  Suffix [ - Opt B ]          │
-│                      │  Find [     ] Replace [     ]  ☐ Match case  │
-│                      │  ☐ Full rename  [{name} - {#}          ]     │
-│                      │  Case [Keep ▾]  ☑ Strip " Copy 1"  Advanced ▸│
+│ ITEMS                │ DUPLICATE OPTIONS (only kinds you ticked)    │
+│ [Filter by name   ]  │  Views   (•) Duplicate ( ) Detailing ( ) Dep │
+│ [All kinds ▾] ☑Ticked│  Sheets  (•) With detailing  Placed views [▾]│
+│ ☑ Level 1 - Plan     ├──────────────────────────────────────────────┤
+│ ☑ Level 2 - Plan     │ RENAME  [Views|Sheet number|Sheet name|...]  │
+│ ☑ A101 - Plans       │  Prefix [    ]   Suffix [ - Opt B ]          │
+│                      │  Find   [    ]   Replace [    ]  ☐ Match case│
+│                      │  ☐ Full [{name} - {#}        ] [Insert token]│
+│                      │  Case [Keep]  ☑ Remove " Copy 1"  Advanced ▸ │
+│                      ├──────────────────────────────────────────────┤
+│                      │ PREVIEW  Type · Original · New · Option · …  │
 ├──────────────────────┴──────────────────────────────────────────────┤
-│ PREVIEW   Original              →  New                     Status   │
-│           Level 1 - Plan           Level 1 - Plan - Opt B  ok       │
-│           A101 Plans               A101a Plans - Opt B     ok       │
-│           Level 2 - Plan           Level 2 - Plan - Opt B  conflict │
-├─────────────────────────────────────────────────────────────────────┤
-│ 1 conflict  [Fix conflicts]                    [Cancel]  [Run (3)]  │
-│                                                     Fly Low, Be Cool│
-└─────────────────────────────────────────────────────────────────────┘
+│ 3 to create · 1 name clash   [Fix name clashes] [Cancel] [Duplicate]│
+└───────────────────────────────────────────────────── Fly Low, Be Cool┘
 ```
 
-1. **Open.** Items selected in the Project Browser come in ticked. With nothing selected, the list shows every supported item, unticked, with a filter box and a kind dropdown.
-2. **Mode.** Duplicate (default) or Rename only. Rename only hides the Options area and the copies count.
-3. **Options.** One setting per kind for the whole batch. Each preview row has a small dropdown to override that row.
-4. **Rename.** Edit the rules; the preview updates as you type.
-5. **Run.** Disabled while any row is invalid or clashes. The button shows the item count.
-6. **Summary.** A short dialog: how many were created or renamed, and any rows that were skipped and why.
+1. **Pick items.** Anything selected in the Project Browser opens ticked, with **Ticked only** switched on. Viewports selected on a sheet tick their views. With nothing selected, the list shows every item, unticked.
+   - Type in the filter box to search names. The kind dropdown narrows the list to views, sheets, legends or schedules.
+   - Select several rows and press **Space** to tick or untick them together. **Tick shown** and **Untick shown** act on the list as it's filtered.
+2. **Choose the mode.** **Duplicate** makes copies; **Rename only** renames the ticked items themselves. **Copies of each** (1 to 50) makes several copies of every item.
+3. **Duplicate options.** Only the kinds you've ticked show up.
+   - **Views, legends and schedules:** Duplicate, With Detailing or As Dependent. A row that Revit can't copy that way (for example a drafting view as dependent) is marked *Skipped* and doesn't stop the rest.
+   - **Sheets:** Empty sheet or With sheet detailing, and **Placed views:** don't copy, Duplicate, With Detailing or As Dependent. Copying placed views always copies the sheet's detailing too, because Revit requires it. Legends and schedules aren't copied; the new sheet shows the same ones.
+   - **One row different:** select rows in the preview and pick an option from **Selected rows**.
+4. **Set the rename rules.** The preview updates as you type. The tabs give each kind its own rules:
+   - **Views:** views, legends and schedules.
+   - **Sheet number** and **Sheet name:** sheets, separately.
+   - **Views on sheets:** views copied with a sheet. By default they get the same suffix as the sheet name; untick that to give them their own rules.
+5. **Check the preview.** Rows are coloured by status; hover over a row to see why. **Duplicate** (or **Rename**) stays greyed out until nothing is invalid or clashing. **Fix name clashes** adds (2), (3) ... to clashing names.
+6. **Run.** The window closes, the changes are made, and a summary lists anything that didn't work. **Ctrl+Z** undoes the whole batch.
 
-**Fewer clicks:** the window remembers the last mode, options and rename rules per user, so repeating a job is open, Run.
+## Rename rules
 
-## 3. Renaming
+Rules run in this fixed order, which is also shown under the rules:
 
-### Rules, applied in this fixed order
+1. **Start from** the original name, or from the **Full** pattern if it's ticked.
+2. **Remove " Copy 1"** strips the ending Revit adds to copies (on by default).
+3. **Find / Replace.** Matching ignores capitals unless **Match case** is ticked. Leave Replace empty to delete the found text.
+4. **Prefix / Suffix** are added.
+5. **Case:** Keep, UPPER, Title (first letter of each word; acronyms like HVAC are left alone) or lower.
 
-1. **Start from:** the original name, or the **Full rename** pattern if ticked.
-2. **Strip " Copy 1":** remove Revit's automatic ` Copy n` ending (on by default).
-3. **Find / replace,** with optional Match case.
-4. **Prefix / suffix.**
-5. **Case:** Keep, UPPER, Title, lower.
+### Tokens
 
-The order is fixed and shown in the tooltip, so the result is predictable. A rule list you can reorder (Ideate style) is a possible later step.
-
-### Tokens (Full rename, prefix, suffix and replace fields)
+Tokens work in the Full pattern, Prefix, Suffix and Replace boxes. Use **Insert token** to put one where the cursor is in the last box you typed in.
 
 | Token | Value |
 | --- | --- |
-| `{name}` | original name |
-| `{#}` | counter (see below) |
-| `{level}` | associated level (views) |
-| `{number}`, `{sheetname}` | sheet number and name (sheets, and views on a sheet) |
-| `{template}` | view template name |
-| `{param:Name}` | any text parameter on the item, e.g. `{param:Title on Sheet}` |
+| `{name}` | original name (after Remove " Copy 1") |
+| `{#}` | counter |
+| `{level}` | the view's level |
+| `{number}`, `{sheetname}` | for a sheet, its own number and name. For a view, the sheet it's placed on. In **Views on sheets** rules, the *new* sheet. |
+| `{template}` | the view template's name |
+| `{param:Name}` | any parameter, e.g. `{param:Title on Sheet}` |
 
-Unknown tokens or missing values show as invalid in the preview, never silently blank.
+A token with no value for an item (a drafting view has no level) or a misspelled token marks that row *Invalid*, so nothing is ever silently left blank.
 
-**Counter `{#}`:** start, step and padding (`1`, `01`, `001`). With **Copies of each** above 1, the counter counts the copies of each item (Plan - 1, Plan - 2, Plan - 3). Otherwise it counts down the list.
+**Counter `{#}`.** With **Copies of each** above 1, it numbers the copies of each item: Plan 1, Plan 2, Plan 3. Otherwise it counts down the list. Under **Advanced** you can set the start, the step and the number of digits (3 digits gives 001).
 
-### Advanced (collapsed by default)
+**Regular expressions.** Under **Advanced**, tick **Find uses regular expressions**. Use `\1`, `\2` in Replace for captured groups. An invalid pattern marks the rows *Invalid*, and hovering over a row shows the error.
 
-- **Regex** find / replace, with `\1` group references. Invalid patterns turn the field red with the error in its tooltip.
+### Sheet numbers
 
-### Sheets
-
-Sheets have two rule sets, **Number** and **Name**, on two tabs in the Rename area. Sheet numbers must be unique, so the number tab has an increment mode:
+Every sheet number in a project must be different. After the number rules run, a number that's already taken is changed using **If taken**:
 
 | Mode | A101 becomes |
 | --- | --- |
-| Letter (default) | A101a, A101b ... |
-| Point | A101.1, A101.2 ... |
-| Next free number | A102, or the next unused one |
+| Add a letter (default) | A101a, A101b ... |
+| Add a point | A101.1, A101.2 ... |
+| Next number | A102, or the next free one (A099 becomes A100) |
 
-**Views on a duplicated sheet** get their own rule set (a third tab), defaulting to the same suffix as the sheet name, because the copies would otherwise clash with the originals.
+## Checks
 
-### Validation (live, in the preview)
+- Names and numbers can't be empty or contain a backslash, colon, braces, square brackets, pipe, semicolon, angle brackets, question mark, backtick or tilde.
+- View names must be unique within their view type (two floor plans can't share a name; a floor plan and a ceiling plan can). Legend names must be unique among legends, and schedule names among schedules. Comparisons ignore capitals.
+- **Rename only:** an item can take a name another ticked item is giving up, so names can be swapped. In a workshared model, items owned by someone else are marked *Owned* and skipped.
 
-- Characters Revit forbids in names: backslash, colon, braces, square brackets, pipe, semicolon, angle brackets, question mark, backtick and tilde.
-- Empty names.
-- Clashes with existing items and with other rows in the batch. Revit's uniqueness rules are applied for each kind: sheet numbers across the whole project, view names within their view type.
-- Rows use the standard state colours from `palette.STATE_MEANINGS`: invalid, conflict, skipped, owned by another user.
-- **Fix conflicts** appends ` (2)`, ` (3)` ... to clashing rows, in one click.
+Status colours follow the house meanings (`flylow_ui.palette.STATE_MEANINGS`): invalid, conflict (a name clash), skipped and owned. *No change* rows are greyed out and left alone.
 
-## 4. Tooltips
+## Hover help
 
-Short, plain instructions on every option, rule field and token, for example: *"Added to the start of every new name."*
+Every option, rule box and token has a short tooltip. Tooltips appear after about one second, so they don't pop up while the mouse is just passing, and stay up for 20 seconds. The timing is set once for every FlyLowBeTools window in `flylow_ui/theme.py` (`TOOLTIP_DELAY_MS`).
 
-- **Delay: about 1 second**, rather than 3 to 4. Windows shows tooltips after about 0.4 s. One second keeps them from popping up while the mouse is just passing over, and most people won't wait 3 or 4 seconds. Easy to change: one shared setting (`ToolTipService.InitialShowDelay`).
-- Each tooltip stays up about 20 seconds (`ShowDuration`) so there's time to read it.
-- One or two sentences, with an example where it helps. No jargon.
+## How it runs
 
-## 5. Running it
+- The window only plans. Nothing changes until you click Duplicate or Rename.
+- The batch is one Revit transaction group, so one Ctrl+Z undoes it. Each item gets its own transaction inside it: a failure rolls back that item only and appears in the summary.
+- Revit warnings during the batch are dismissed rather than shown as pop-ups. Errors roll the item back.
+- Sheets are copied with `ViewSheet.Duplicate`. The views Revit copies onto the new sheet are matched to their originals by view type and viewport position, then renamed with the **Views on sheets** rules.
 
-- The whole batch is one Revit **transaction group**, so a single Ctrl+Z undoes everything.
-- Each item is attempted separately. A failure skips that row and appears in the summary; it doesn't stop the batch.
-- **Workshared models:** duplicating is always fine. In Rename only mode, items owned by another user are shown as "owned" in the preview and skipped.
-- Revit's own Duplicate API calls: `View.Duplicate(ViewDuplicateOption)`, `ViewSheet.Duplicate(SheetDuplicateOption)` (Revit 2023+), and `ElementType.Duplicate(name)` for types.
+## Where things are kept
 
-## 6. Look and placement
+- **Last-used settings** (mode, options, every rule set, counter): pyRevit's config, under `RenameDup`, as JSON. A broken or old value falls back to the default.
 
-- Ribbon: new **Views** panel, button titled **Rename&Dup**. The folder is `RenameDup.pushbutton` and the title is set in `bundle.yaml`: an `&` in a folder name works on Windows but has to be escaped in command-line scripts, so it is kept out of paths. In XAML the window title is written `Rename&amp;Dup`.
-- Follows [ui-standards.md](ui-standards.md): theme-following window, colours from `flylow_ui.palette`, magenta 96 px line-art icon (two overlapping sheets with a cursor), tagline bottom-right on the main window only.
+## If something goes wrong
 
-## 7. Code layout
+- **A row says Skipped:** Revit can't copy that item with the chosen option. Pick another option for that row with **Selected rows**.
+- **A copied placed view kept Revit's name:** the summary says which one. Rename it in the Project Browser, or run Rename&Dup again in Rename only mode.
+- **The preview says something went wrong:** the details are in the pyRevit log (pyRevit → Settings → Logging).
 
-- `FlyLowBeTools.extension/FlyLowBeTools.tab/Views.panel/RenameDup.pushbutton/`: the window and the Revit calls.
-- `FlyLowBeTools.extension/lib/flylow_rename/`: the rename engine (rules, tokens, counter, sheet numbering, validation). Pure Python with no Revit imports, so it can be tested and reused by other tools.
-- `tests/rename_dup/`: pytest for the engine, covering every rule, the rule order, the token edge cases, the three sheet-number modes and the clash detection.
+## Code layout
 
-## 8. Later (not in v1)
+- `FlyLowBeTools.extension/FlyLowBeTools.tab/Views.panel/RenameDup.pushbutton/`
+  - `rename_dup/app.py`: entry point. Shows the window, saves the settings, runs the batch and shows the summary.
+  - `rename_dup/collect.py`: reads views and sheets into the plain item dicts the engine uses.
+  - `rename_dup/execute.py`: duplicates and renames in the model.
+  - `rename_dup/ui/`: the window (XAML and code).
+- `FlyLowBeTools.extension/lib/flylow_rename/`: the rename engine (`rules`, `sheetnum`, `plan`, `settings`). Pure Python, tested in `tests/rename_dup/`, and reusable by other tools.
+- `FlyLowBeTools.extension/lib/flylow_ui/theme.py` and `styles.xaml`: the shared WPF theme (palette brushes, title bar, tooltip timing).
+- `dev/make_rename_dup_icon.py`: draws the ribbon icons.
 
-- Presets ("Phasing copies", "Enlarged plans"), per user first, then shared with the office.
-- A rule list you can reorder.
-- Phase 2 kinds: family types, group types, families, groups.
-- Select the new items in the Project Browser after a run.
+## Later
+
+- Saved presets ("Phasing copies", "Enlarged plans"), first per user, then shared with the office.
+- A rule list you can reorder, Ideate style.
+- More kinds: family types and group types (duplicate and rename), families and groups (rename only).
+- Selecting the new items in the Project Browser after a run.
