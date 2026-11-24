@@ -1,0 +1,7 @@
+"""Put the extension lib/ folder on sys.path so `flylow_ui` imports."""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LIB = os.path.join(HERE, "..", "..", "FlyLowBeTools.extension", "lib")
+sys.path.insert(0, os.path.normpath(LIB))

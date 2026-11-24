@@ -22,13 +22,15 @@ FlyLowBeTools.extension/          the pyRevit extension (only this is loaded by 
   FlyLowBeTools.tab/
     Library.panel/ValetLite.pushbutton/
     Schedules.panel/Schedule Editor.pushbutton/
+  lib/flylow_ui/                  shared UI palette, importable by every tool
 docs/                             one page per tool
   handoffs/                       dated session handoff notes (YYYY.MM.DD Handoff - <Tool>.md)
+  ui-standards.md                 house look: colours, magenta icons, tagline
 tests/<tool>/                     pytest suites for pure-Python code
 dev/                              developer scripts (icon generator)
 ```
 
-Add a new tool as a pushbutton folder under a panel, with its docs in `docs/` and any tests in `tests/<tool>/`.
+Add a new tool as a pushbutton folder under a panel, with its docs in `docs/` and any tests in `tests/<tool>/`. New tools follow [docs/ui-standards.md](docs/ui-standards.md).
 
 ## Development
 

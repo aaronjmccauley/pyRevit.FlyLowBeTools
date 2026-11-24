@@ -1,0 +1,61 @@
+# UI standards
+
+Every FlyLowBeTools tool should look like part of one toolbar. These rules apply to every **new** tool. Existing tools (Schedule Editor, Valet Lite) get brought in line later.
+
+The colours live in one file: [`FlyLowBeTools.extension/lib/flylow_ui/palette.py`](../FlyLowBeTools.extension/lib/flylow_ui/palette.py). Import from it; never retype a hex value in a tool.
+
+```python
+from flylow_ui import palette   # pyRevit puts the extension lib/ on the path
+```
+
+## 1. Magenta goes in two places only
+
+| Where | Dark theme | Light theme |
+| --- | --- | --- |
+| Ribbon icons | `#FF5CD6` (`icon.dark.png`) | `#B5158F` (`icon.png`) |
+| "Fly Low, Be Cool" tagline | `#FF5CD6` | `#B5158F` |
+
+Nothing else is magenta: no buttons, accents, highlights, cell states or borders. Keeping it rare keeps it a signature.
+
+Why two values: one magenta can't read well on both ribbons. Each value clears 3:1 against its ribbon (the minimum for icons, WCAG 2.1 SC 1.4.11) and 4.5:1 against its window background (the minimum for small text, WCAG 2.1 SC 1.4.3). `tests/flylow_ui/test_palette.py` checks both ratios.
+
+## 2. Ribbon icons
+
+- **One colour, line art.** The whole icon is drawn in the theme's magenta on a transparent background: no fills of other colours, no gradients, no shadows.
+- **Two files per button:** `icon.png` (light ribbon, `palette.ICON_COLORS["icon.png"]`) and `icon.dark.png` (dark ribbon). pyRevit picks the right one.
+- **Draw at 96 × 96 px**, centred, with an even stroke weight across the set. pyRevit scales down to the ribbon's 32 px (large) and 16 px (small) buttons.
+- **Readable at 16 px.** One idea per icon. If it needs a label to make sense at small size, simplify it.
+- **Layout like a good ribbon:** small buttons with text labels, grouped in named panels by task, with pulldowns for related tools.
+
+## 3. Windows
+
+- **Follow Revit's theme** (light or dark, dark by default), including the title bar, as Schedule Editor does. Every colour comes from `palette.PALETTES[theme]`.
+- **Neutral UI.** The accent for buttons, selection and focus is the existing blue (`Accent`), not magenta.
+- **State colours keep one meaning everywhere** (see `palette.STATE_MEANINGS`): edited, locked, owned by another user, invalid, conflict, pending, skipped, left. Reuse them; don't give a state colour a new meaning in a new tool.
+
+## 4. The tagline
+
+Every **main window** carries "Fly Low, Be Cool" in small text, bottom-right corner. Not on dialogs, prompts, error messages or the review/confirm windows.
+
+```xml
+<!-- last child of the window's root Grid, spanning all rows and columns -->
+<TextBlock Text="Fly Low, Be Cool"
+           Foreground="{DynamicResource Tagline}"
+           FontSize="10"
+           HorizontalAlignment="Right" VerticalAlignment="Bottom"
+           Margin="0,0,10,6"
+           IsHitTestVisible="False"
+           Grid.RowSpan="99" Grid.ColumnSpan="99"/>
+```
+
+- Use `palette.TAGLINE` if the text is set from code.
+- Full opacity only (fading it drops it below the text contrast minimum).
+- It must never cover a control or the status bar text; add bottom padding if it would.
+
+## Checklist for a new tool
+
+- [ ] Imports colours from `flylow_ui.palette`; no hex values in the tool
+- [ ] `icon.png` and `icon.dark.png`, monochrome magenta, 96 × 96 px
+- [ ] Main window follows Revit's theme and shows the tagline bottom-right
+- [ ] No magenta anywhere else
+- [ ] State colours used with their standard meaning
