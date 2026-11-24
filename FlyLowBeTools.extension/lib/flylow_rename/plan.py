@@ -134,7 +134,8 @@ def _row(key, item, copy, parent=None):
         "parent": parent, "group": item.get("group"),
         "old": display(item["kind"], item["name"], item.get("number")),
         "new": u"", "new_name": u"", "new_number": None,
-        "option": u"", "option_key": None,
+        "option": u"", "option_key": None, "rule_group": 0,
+        "rule_name": u"", "manual": False,
         "status": "ok", "messages": [],
     }
 
@@ -146,13 +147,24 @@ def _set_status(row, status, message=None):
         row["messages"].append(message)
 
 
-def sheet_view_rules(settings):
-    """Rules for views placed on duplicated sheets."""
-    rules = settings["rules"]
-    if settings.get("sheet_views_same", True):
+def main_group(settings):
+    """The rule group every row uses unless it's moved to another group."""
+    return {"name": u"Main", "rules": settings["rules"],
+            "sheet_views_same": settings.get("sheet_views_same", True)}
+
+
+def group_sheet_view_rules(group):
+    """Rules for views copied with a sheet, for one rule group."""
+    rules = group["rules"]
+    if group.get("sheet_views_same", True):
         return R.make_rules(suffix=rules["sheet_name"].get("suffix", u""),
                             strip_copy=True)
     return rules["sheet_views"]
+
+
+def sheet_view_rules(settings):
+    """Rules for views copied with a sheet, for the main group."""
+    return group_sheet_view_rules(main_group(settings))
 
 
 def effective_sheet_detailing(settings):
@@ -162,20 +174,50 @@ def effective_sheet_detailing(settings):
     return bool(settings.get("sheet_detailing", True))
 
 
-def build(items, settings, existing, overrides=None, fix=False):
+class _Counter(object):
+    """The counter for one row: its text, or why it has none."""
+
+    def __init__(self, counter, index):
+        text, self.error = R.counter_text(counter, index)
+        self.text = text if text is not None else u"{#}"
+
+    def check(self, rules, row):
+        """Flag the row if its rules use {#} and the counter failed."""
+        if self.error and R.uses_counter(rules):
+            _set_status(row, "invalid", self.error)
+
+
+def build(items, settings, existing, overrides=None, fix=False,
+          groups=None, assign=None, manual=None):
     """Return the preview rows for a batch, parents before their children.
 
-    overrides maps a row key to a duplicate option for that row.
-    fix=True appends " (2)", " (3)" ... to names that would clash.
+    overrides  row key -> duplicate option for that row
+    fix        True appends " (2)", " (3)" ... to names that would clash
+    groups     extra rule groups, each {"name", "rules", "sheet_views_same"};
+               group 0 is always the main group from settings
+    assign     row key -> group number (1 = groups[0]); rows not listed use
+               the main group, and views copied with a sheet follow their
+               sheet unless listed themselves
+    manual     row key -> a name typed by hand (views only), which replaces
+               the rules' result but is still checked
     """
     overrides = overrides or {}
+    assign = assign or {}
+    manual = manual or {}
+    all_groups = [main_group(settings)] + list(groups or [])
     rename_only = settings.get("mode") == "rename"
     copies = 1 if rename_only else max(1, min(MAX_COPIES,
                                               int(settings.get("copies", 1))))
     counter = settings.get("counter") or R.DEFAULT_COUNTER
-    pad = counter.get("pad", 1)
-    all_rules = settings["rules"]
     number_mode = settings.get("number_mode", "letter")
+
+    def group_of(key, parent=None):
+        index = assign.get(key)
+        if index is None and parent is not None:
+            index = assign.get(parent)
+        if index is None or not 0 <= index < len(all_groups):
+            index = 0
+        return index
 
     if rename_only:
         taken = _Taken(existing,
@@ -190,18 +232,19 @@ def build(items, settings, existing, overrides=None, fix=False):
     for item in items:
         for copy in range(1, copies + 1):
             index = copy - 1 if copies > 1 else position
-            count = R.format_counter(R.counter_value(counter, index), pad)
+            count = _Counter(counter, index)
             key = u"{0}:{1}".format(item["id"], copy)
             row = _row(key, item, copy)
+            row["rule_group"] = group_of(key)
             rows.append(row)
             if item["kind"] == "sheet":
-                children = _sheet(row, item, settings, all_rules, count,
-                                  taken, number_mode, rename_only)
-                rows.extend(children)
+                rows.extend(_sheet(row, item, settings, all_groups, count,
+                                   taken, number_mode, rename_only,
+                                   group_of, manual))
             else:
-                _view(row, item, all_rules["views"], count, taken,
-                      rename_only, overrides.get(key)
-                      or settings.get("view_option", "duplicate"))
+                _view(row, item, all_groups[row["rule_group"]]["rules"]
+                      ["views"], count, rename_only, overrides.get(key)
+                      or settings.get("view_option", "duplicate"), manual)
         position += 1
 
     _flag_clashes(rows, taken, fix)
@@ -210,14 +253,28 @@ def build(items, settings, existing, overrides=None, fix=False):
     return rows
 
 
-def _view(row, item, rules, count, taken, rename_only, option):
-    new, errors = R.apply(rules, item["name"], _lookup(item), count)
+def _name_from(row, rules, name, lookup, count, manual):
+    """Set the row's new name from the rules, or from a typed name."""
+    new, errors = R.apply(rules, name, lookup, count.text)
+    row["rule_name"] = new
+    typed = manual.get(row["key"])
+    if typed is not None:
+        new = typed.strip()
+        row["manual"] = True
+        _set_status(row, "ok", u"Typed by hand (clear it to use the rules)")
+    else:
+        for err in errors:
+            _set_status(row, "invalid", err)
+        count.check(rules, row)
     row["new_name"] = row["new"] = new
-    for err in errors:
-        _set_status(row, "invalid", err)
     problem = check_text(new, u"Name")
     if problem:
         _set_status(row, "invalid", problem)
+    return new
+
+
+def _view(row, item, rules, count, rename_only, option, manual):
+    new = _name_from(row, rules, item["name"], _lookup(item), count, manual)
     if rename_only:
         row["option"] = OPTION_LABELS["rename"]
         if item.get("owned"):
@@ -234,13 +291,14 @@ def _view(row, item, rules, count, taken, rename_only, option):
                         u"{0}".format(OPTION_LABELS[option].lower()))
 
 
-def _sheet(row, item, settings, all_rules, count, taken, number_mode,
-           rename_only):
+def _sheet(row, item, settings, all_groups, count, taken, number_mode,
+           rename_only, group_of, manual):
+    group = all_groups[row["rule_group"]]
     look = _lookup(item)
-    number, errors = R.apply(all_rules["sheet_number"], item["number"], look,
-                             count)
-    name, name_errors = R.apply(all_rules["sheet_name"], item["name"], look,
-                                count)
+    number_rules = group["rules"]["sheet_number"]
+    name_rules = group["rules"]["sheet_name"]
+    number, errors = R.apply(number_rules, item["number"], look, count.text)
+    name, name_errors = R.apply(name_rules, item["name"], look, count.text)
     errors += name_errors
     if rename_only and number.lower() == item["number"].lower() \
             and number.lower() not in taken.numbers:
@@ -258,6 +316,8 @@ def _sheet(row, item, settings, all_rules, count, taken, number_mode,
     row["new"] = display("sheet", name, number)
     for err in errors:
         _set_status(row, "invalid", err)
+    count.check(number_rules, row)
+    count.check(name_rules, row)
     for problem in (check_text(number, u"Number"), check_text(name, u"Name")):
         if problem:
             _set_status(row, "invalid", problem)
@@ -279,11 +339,11 @@ def _sheet(row, item, settings, all_rules, count, taken, number_mode,
     row["option"] = u"Views: {0}".format(OPTION_LABELS[views])
 
     children = []
-    view_rules = sheet_view_rules(settings)
     sheet_tokens = {"number": number, "sheetname": name}
     for view in item.get("placed") or ():
-        child = _row(u"{0}:v{1}".format(row["key"], view["id"]), view,
-                     row["copy"], parent=row["key"])
+        key = u"{0}:v{1}".format(row["key"], view["id"])
+        child = _row(key, view, row["copy"], parent=row["key"])
+        child["rule_group"] = group_of(key, row["key"])
         child["option_key"] = views
         child["option"] = OPTION_LABELS[views]
         if views not in view.get("allowed", VIEW_OPTIONS):
@@ -293,14 +353,9 @@ def _sheet(row, item, settings, all_rules, count, taken, number_mode,
             child["new"] = child["old"]
             children.append(child)
             continue
-        new, errs = R.apply(view_rules, view["name"],
-                            _lookup(view, sheet_tokens), count)
-        child["new_name"] = child["new"] = new
-        for err in errs:
-            _set_status(child, "invalid", err)
-        problem = check_text(new, u"Name")
-        if problem:
-            _set_status(child, "invalid", problem)
+        rules = group_sheet_view_rules(all_groups[child["rule_group"]])
+        _name_from(child, rules, view["name"], _lookup(view, sheet_tokens),
+                   count, manual)
         children.append(child)
     return children
 

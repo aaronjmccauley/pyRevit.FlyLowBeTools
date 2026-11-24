@@ -29,7 +29,11 @@ DEFAULT_RULES = {
     "strip_copy": True,
 }
 
-DEFAULT_COUNTER = {"start": 1, "step": 1, "pad": 1}
+DEFAULT_COUNTER = {"start": 1, "step": 1, "pad": 1, "style": "number",
+                   "list": u""}
+
+# Counter styles: 1 2 3 / A B C / a b c / your own list (comma-separated).
+COUNTER_STYLES = ("number", "upper", "lower", "list")
 
 CASES = ("keep", "upper", "title", "lower")
 
@@ -64,6 +68,46 @@ def format_counter(value, pad):
 def counter_value(counter, index):
     """The counter for the index-th position (0-based)."""
     return int(counter.get("start", 1)) + index * int(counter.get("step", 1))
+
+
+def letters(n):
+    """1 -> A, 26 -> Z, 27 -> AA, 28 -> AB ..."""
+    text = u""
+    while n > 0:
+        n, rem = divmod(n - 1, 26)
+        text = u"ABCDEFGHIJKLMNOPQRSTUVWXYZ"[rem] + text
+    return text
+
+
+def counter_list(text):
+    """The values of a custom counter list: comma-separated, trimmed."""
+    return [v.strip() for v in (text or u"").split(u",") if v.strip()]
+
+
+def counter_text(counter, index):
+    """(text, error) for the counter at the index-th position (0-based).
+
+    error is None when fine. Numbers are zero-padded to `pad`; letters
+    and list values count from 1 (start 1 = A, or the first list value).
+    """
+    value = counter_value(counter, index)
+    style = counter.get("style", "number")
+    if style in ("upper", "lower"):
+        if value < 1:
+            return None, u"Letter counters start at 1 (A)"
+        text = letters(value)
+        return (text.lower() if style == "lower" else text), None
+    if style == "list":
+        values = counter_list(counter.get("list"))
+        if not values:
+            return None, u"The counter list is empty"
+        if not 1 <= value <= len(values):
+            return None, (u"The counter list has {0} value{1}; this row "
+                          u"needs number {2}".format(
+                              len(values), u"" if len(values) == 1 else u"s",
+                              value))
+        return values[value - 1], None
+    return format_counter(value, counter.get("pad", 1)), None
 
 
 def tokens_in(text):
