@@ -1,8 +1,8 @@
-# Rename/Dup (spec)
+# Rename&Dup (spec)
 
 **Status:** draft spec, not built yet. Targets Revit 2025, pyRevit 6.4, IronPython 2.7.
 
-Rename/Dup duplicates and renames items from the Project Browser in one window. Pick the items, choose how Revit should duplicate them, set the naming rules, check the live preview and click **Run**. It can also rename items without duplicating them.
+Rename&Dup duplicates and renames items from the Project Browser in one window. Pick the items, choose how Revit should duplicate them, set the naming rules, check the live preview and click **Run**. It can also rename items without duplicating them.
 
 **Goal:** few clicks. Open it with the items already selected, type a suffix, click Run. That is the whole flow for the common case.
 
@@ -26,7 +26,7 @@ The tool looks at the selection and shows only the options that apply. You never
 ## 2. Flow
 
 ```
-┌ Rename/Dup ─────────────────────────────────────────────────────────┐
+┌ Rename&Dup ─────────────────────────────────────────────────────────┐
 │ Mode: (•) Duplicate  ( ) Rename only          Copies of each: [ 1 ] │
 ├──────────────────────┬──────────────────────────────────────────────┤
 │ ITEMS                │ OPTIONS (only kinds in the selection)        │
@@ -126,7 +126,7 @@ Short, plain instructions on every option, rule field and token, for example: *"
 
 ## 6. Look and placement
 
-- Ribbon: new **Views** panel, button titled **Rename/Dup**. A `/` can't go in a folder name, so the folder is `RenameDup.pushbutton` and the title is set in `bundle.yaml`.
+- Ribbon: new **Views** panel, button titled **Rename&Dup**. The folder is `RenameDup.pushbutton` and the title is set in `bundle.yaml`: an `&` in a folder name works on Windows but has to be escaped in command-line scripts, so it is kept out of paths. In XAML the window title is written `Rename&amp;Dup`.
 - Follows [ui-standards.md](ui-standards.md): theme-following window, colours from `flylow_ui.palette`, magenta 96 px line-art icon (two overlapping sheets with a cursor), tagline bottom-right on the main window only.
 
 ## 7. Code layout
