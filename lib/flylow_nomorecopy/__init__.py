@@ -17,10 +17,12 @@ IronPython-only modules (Revit):
 - dialog:   the rename window.
 - screen:   pointer, keyboard and monitor facts from Win32.
 - toggle:   on/off state shared by the ribbon button and the listener.
+
+Pure Python too: log (NoMoreCopy1's own log file, %APPDATA%\\pyRevit\\NoMoreCopy1.log).
 """
 
 APP_NAME = u"NoMoreCopy1"
-__version__ = "1.1.1"
+__version__ = "1.1.2"
 
 # pyRevit config section, read by both the ribbon button and startup.py.
 CONFIG_SECTION = "NoMoreCopy1"

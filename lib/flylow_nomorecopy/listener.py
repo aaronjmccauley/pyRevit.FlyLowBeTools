@@ -31,7 +31,10 @@ from Autodesk.Revit.UI import (
 )
 from Autodesk.Revit.UI.Events import BeforeExecutedEventArgs
 
-from flylow_nomorecopy import APP_NAME, detect, names, revit, screen, toggle
+from flylow_nomorecopy import (
+    APP_NAME, __version__, detect, names, revit, screen, toggle,
+)
+from flylow_nomorecopy.log import Tee
 
 # PostableCommand members for Revit's Duplicate commands. Looked up by
 # name so a member missing from this Revit version is skipped, not an
@@ -93,8 +96,8 @@ class Listener(object):
             self.armed = False
             self.key_at_start = False
         self.enabled = state
-        self.logger.debug(u"{0}: {1}".format(APP_NAME,
-                                             u"on" if state else u"off"))
+        self.logger.info(u"{0}: {1}".format(APP_NAME,
+                                            u"on" if state else u"off"))
 
     def stop(self):
         self.set_enabled(False)
@@ -132,7 +135,7 @@ class Listener(object):
                 # Another add-in may already own the binding.
                 self.logger.debug(u"{0}: can't bind {1}: {2}".format(
                     APP_NAME, name, err))
-        self.logger.debug(u"{0}: bound {1}".format(
+        self.logger.info(u"{0}: bound {1}".format(
             APP_NAME, u", ".join(bound) or u"no commands"))
 
     def _unbind(self):
@@ -154,6 +157,8 @@ class Listener(object):
         try:
             self.armed = True
             self.key_at_start = screen.key_held()
+            self.logger.debug(u"{0}: Duplicate command started, key held={1}"
+                              .format(APP_NAME, self.key_at_start))
             # The event runs after the command ends, done or cancelled, so
             # the listener is always disarmed again.
             self._raise()
@@ -209,17 +214,24 @@ class Listener(object):
 
     def _offer_rename(self, uiapp, pending):
         target = detect.pick_target(pending["added"])
+        self.logger.debug(u"{0}: target={1}".format(APP_NAME, target))
         if target is None:
             return
         doc = pending["doc"]
         if not doc.IsValidObject or doc.IsReadOnly:
+            self.logger.debug(u"{0}: skipped, document closed or "
+                              u"read-only".format(APP_NAME))
             return
         active = uiapp.ActiveUIDocument
         if active is None or not active.Document.Equals(doc):
+            self.logger.debug(u"{0}: skipped, another model is active"
+                              .format(APP_NAME))
             return
         info = revit.element_info(doc, target["id"])
         if info is None:
-            return  # undone before Revit went idle
+            self.logger.debug(u"{0}: skipped, the copy is gone (undone?)"
+                              .format(APP_NAME))
+            return
         views = []
         for view_id in target.get("views", ()):
             view = revit.element_info(doc, view_id)
@@ -232,6 +244,8 @@ class Listener(object):
         dialog = RenameDialog(uiapp, form, pending.get("anchor"),
                               self.logger)
         dialog.ShowDialog()
+        self.logger.debug(u"{0}: closed confirmed={1} changes={2}".format(
+            APP_NAME, dialog.confirmed, form.has_changes()))
         if not dialog.confirmed or not form.has_changes():
             return
         failures = revit.apply_rename(doc, target["id"], form.changes())
@@ -249,9 +263,14 @@ _LISTENER = None
 def start(uiapp, logger):
     """Start the session's listener, replacing any from an earlier load."""
     global _LISTENER
+    logger = Tee(logger)
+    logger.info(u"{0} {1} starting (log: {2})".format(
+        APP_NAME, __version__, logger.file.path))
     toggle.stop_previous()
     listener = Listener(uiapp, logger)
     listener.set_enabled(toggle.is_enabled())
+    logger.info(u"{0}: {1}".format(
+        APP_NAME, u"on" if listener.enabled else u"off"))
     toggle.publish(Action[Boolean](listener.set_enabled),
                    Action(listener.stop))
     _LISTENER = listener
