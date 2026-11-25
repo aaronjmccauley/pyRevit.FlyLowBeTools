@@ -140,13 +140,13 @@ Every option, rule box and token has a short tooltip. Tooltips appear after abou
 
 ## Code layout
 
-- `FlyLowBeTools.extension/FlyLowBeTools.tab/Views.panel/RenameDup.pushbutton/`
+- `FlyLowBeTools.tab/Views.panel/RenameDup.pushbutton/`
   - `rename_dup/app.py`: entry point. Shows the window, saves the settings, runs the batch and shows the summary.
   - `rename_dup/collect.py`: reads views and sheets into the plain item dicts the engine uses.
   - `rename_dup/execute.py`: duplicates and renames in the model.
   - `rename_dup/ui/`: the window (XAML and code).
-- `FlyLowBeTools.extension/lib/flylow_rename/`: the rename engine (`rules`, `sheetnum`, `plan`, `settings`). Pure Python, tested in `tests/rename_dup/`, and reusable by other tools.
-- `FlyLowBeTools.extension/lib/flylow_ui/theme.py` and `styles.xaml`: the shared WPF theme (palette brushes, title bar, tooltip timing).
+- `lib/flylow_rename/`: the rename engine (`rules`, `sheetnum`, `plan`, `settings`). Pure Python, tested in `tests/rename_dup/`, and reusable by other tools.
+- `lib/flylow_ui/theme.py` and `styles.xaml`: the shared WPF theme (palette brushes, title bar, tooltip timing).
 - `dev/make_rename_dup_icon.py`: draws the ribbon icons.
 
 ## Later

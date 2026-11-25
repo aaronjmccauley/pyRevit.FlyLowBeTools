@@ -15,14 +15,13 @@ import sys
 from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "FlyLowBeTools.extension", "lib"))
+sys.path.insert(0, os.path.join(HERE, "..", "lib"))
 from flylow_ui import palette  # noqa: E402
 
 SIZE = 96
 SCALE = 4
 STROKE = 6        # px at final size; matches the other icons
-TARGET = os.path.join(HERE, "..", "FlyLowBeTools.extension",
-                      "FlyLowBeTools.tab", "Library.panel",
+TARGET = os.path.join(HERE, "..", "FlyLowBeTools.tab", "Library.panel",
                       "ValetLite.pushbutton")
 
 

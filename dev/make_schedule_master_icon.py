@@ -16,7 +16,7 @@ import sys
 from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "FlyLowBeTools.extension", "lib"))
+sys.path.insert(0, os.path.join(HERE, "..", "lib"))
 from flylow_ui import palette  # noqa: E402
 
 SIZE = 96
@@ -25,8 +25,7 @@ STROKE = 6        # px at final size; matches the other icons
 COLS, ROWS = 3, 3
 GRID = (12, 40, 84, 88)   # x0, y0, x1, y1 in final px
 RADIUS = 6
-TARGET = os.path.join(HERE, "..", "FlyLowBeTools.extension",
-                      "FlyLowBeTools.tab", "Schedules.panel",
+TARGET = os.path.join(HERE, "..", "FlyLowBeTools.tab", "Schedules.panel",
                       "Schedule Master.pushbutton")
 
 

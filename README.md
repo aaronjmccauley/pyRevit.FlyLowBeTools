@@ -11,25 +11,35 @@ In-house pyRevit tools for Revit 2025 (pyRevit 6.4, IronPython 2.7), packaged as
 
 ## Install
 
-1. Clone or download this repo anywhere, for example `O:\Employee Folders\<you>\pyRevit\pyRevit.FlyLowBeTools`.
-2. In pyRevit → Settings → **Custom Extension Directories**, add the repo folder (the one that contains `FlyLowBeTools.extension`).
-3. Click pyRevit → **Reload**. A **FlyLowBeTools** tab appears.
+The repo root is the pyRevit extension, so pyRevit can install it straight from GitHub and keep it up to date.
 
-To update, pull or re-download, then reload pyRevit. Reloading matters: Valet Lite and Schedule Master keep their code in memory while their windows are open.
+1. Open a Command Prompt and run:
+
+   ```
+   pyrevit extend ui FlyLowBeTools https://github.com/aaronjmccauley/pyRevit.FlyLowBeTools.git --branch=main
+   ```
+
+   pyRevit clones the repo into its extensions folder as `FlyLowBeTools.extension` (add `--dest="<folder>"` to put it somewhere else).
+2. **Private repo:** add `--username=<your GitHub user> --password=<token>`. Use a GitHub [fine-grained personal access token](https://github.com/settings/personal-access-tokens) with read-only **Contents** access to this repo only. pyRevit may save the token with the extension's settings so it can pull updates, so don't use a broader token.
+3. Click pyRevit → **Reload** (or restart Revit). A **FlyLowBeTools** tab appears.
+4. **Update at startup:** pyRevit → Settings → Core Settings, turn on **Check for updates at startup** and **Automatically update**, then **Save Settings and Reload**. From the command line: `pyrevit configs checkupdates enable` and `pyrevit configs autoupdate enable`.
+
+To update by hand: pyRevit → **Update**, or `pyrevit extensions update FlyLowBeTools`. Reload afterwards: Valet Lite and Schedule Master keep their code in memory while their windows are open.
 
 ## Layout
 
 ```
-FlyLowBeTools.extension/          the pyRevit extension (only this is loaded by pyRevit)
-  FlyLowBeTools.tab/
-    Library.panel/ValetLite.pushbutton/
-    Schedules.panel/Schedule Master.pushbutton/
-    Views.panel/RenameDup.pushbutton/
-    Views.panel/NoMoreCopy1.smartbutton/
-  startup.py                      runs when pyRevit loads (starts NoMoreCopy1's listener)
-  lib/flylow_ui/                  shared UI palette and WPF theme, importable by every tool
-  lib/flylow_rename/              shared rename engine (rules, tokens, sheet numbers)
-  lib/flylow_nomorecopy/          NoMoreCopy1: duplicate detection, rename form, listener
+                                  the repo root is the extension; pyRevit loads only
+                                  FlyLowBeTools.tab/, lib/ and startup.py
+FlyLowBeTools.tab/
+  Library.panel/ValetLite.pushbutton/
+  Schedules.panel/Schedule Master.pushbutton/
+  Views.panel/RenameDup.pushbutton/
+  Views.panel/NoMoreCopy1.smartbutton/
+startup.py                        runs when pyRevit loads (starts NoMoreCopy1's listener)
+lib/flylow_ui/                    shared UI palette and WPF theme, importable by every tool
+lib/flylow_rename/                shared rename engine (rules, tokens, sheet numbers)
+lib/flylow_nomorecopy/            NoMoreCopy1: duplicate detection, rename form, listener
 docs/                             one page per tool
   handoffs/                       dated coding-session handoffs (YYYY.MM.DD Handoff - <Topic>.md)
   ui-standards.md                 house look: colours, magenta icons, tagline
@@ -40,6 +50,14 @@ dev/                              developer scripts (icon generator)
 Add a new tool as a pushbutton folder under a panel, with its docs in `docs/` and any tests in `tests/<tool>/`. New tools follow [docs/ui-standards.md](docs/ui-standards.md).
 
 ## Development
+
+To work on the code and try it in Revit, clone into a folder named `FlyLowBeTools.extension` (pyRevit only loads folders ending in `.extension`) and add its **parent** folder in pyRevit → Settings → **Custom Extension Directories**:
+
+```
+git clone https://github.com/aaronjmccauley/pyRevit.FlyLowBeTools.git FlyLowBeTools.extension
+```
+
+Don't have both this and the `extend ui` install loaded at once: the tab would appear twice.
 
 Install the dev requirements:
 

@@ -5,7 +5,7 @@ import os
 import re
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-EXT = os.path.join(ROOT, "FlyLowBeTools.extension")
+EXT = os.path.normpath(ROOT)  # the repo root is the extension
 BUTTON = os.path.join(EXT, "FlyLowBeTools.tab", "Views.panel",
                       "RenameDup.pushbutton")
 HEX = re.compile(r"#[0-9A-Fa-f]{6}\b")

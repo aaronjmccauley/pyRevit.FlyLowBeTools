@@ -61,9 +61,9 @@ Rename stays greyed out, and a line under the box says why, while:
 
 ## Code layout
 
-- `FlyLowBeTools.extension/startup.py`: starts the listener.
-- `FlyLowBeTools.extension/FlyLowBeTools.tab/Views.panel/NoMoreCopy1.smartbutton/`: the toggle (`script.py`), its icons.
-- `FlyLowBeTools.extension/lib/flylow_nomorecopy/`
+- `startup.py`: starts the listener.
+- `FlyLowBeTools.tab/Views.panel/NoMoreCopy1.smartbutton/`: the toggle (`script.py`), its icons.
+- `lib/flylow_nomorecopy/`
   - `detect.py`: is a change a duplicate, and what to rename. Pure Python, tested.
   - `names.py`: the rename form: suggested names, suffix, checks. Pure Python, tested. Uses `flylow_rename` for the character checks and " Copy 1" stripping.
   - `placement.py`: where the box opens. Pure Python, tested.
