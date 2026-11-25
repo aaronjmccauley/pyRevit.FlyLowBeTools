@@ -8,12 +8,13 @@ module moves text between the boxes and the RenameForm.
 """
 import os
 
-from System.Windows import Thickness, Visibility
+from System.Windows import Thickness, Visibility, WindowStartupLocation
 from System.Windows.Controls import StackPanel, TextBlock, TextBox
 from System.Windows.Interop import WindowInteropHelper
 
 from pyrevit import forms
 
+from flylow_nomorecopy import placement, screen
 from flylow_ui import theme
 
 XAML = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -24,9 +25,14 @@ TITLES = {"view": u"Rename View", "legend": u"Rename Legend",
 
 
 class RenameDialog(forms.WPFWindow):
-    """Shows a RenameForm. .confirmed is True after Rename (Enter)."""
+    """Shows a RenameForm. .confirmed is True after Rename (Enter).
 
-    def __init__(self, uiapp, form):
+    anchor: the mouse pointer (x, y) in physical pixels to open at, or
+    None to open centred on Revit. This box is the one exception to
+    "dialogs open centred" (docs/ui-standards.md section 3).
+    """
+
+    def __init__(self, uiapp, form, anchor=None):
         forms.WPFWindow.__init__(self, XAML)
         theme.load_styles(self)
         theme.apply(self, theme.revit_theme())
@@ -35,6 +41,15 @@ class RenameDialog(forms.WPFWindow):
         except Exception:
             pass
         self.form = form
+        self.anchor = anchor
+        self.owner_handle = None
+        try:
+            self.owner_handle = uiapp.MainWindowHandle.ToInt64()
+        except Exception:
+            pass
+        if anchor is not None:
+            # Placed in _loaded, once WPF knows the window's size.
+            self.WindowStartupLocation = WindowStartupLocation.Manual
         self.confirmed = False
         self._updating = False
         self._view_boxes = {}   # view id -> (TextBox, message TextBlock)
@@ -83,8 +98,35 @@ class RenameDialog(forms.WPFWindow):
             self._view_boxes[row["id"]] = (box, message)
 
     def _loaded(self, sender, args):
+        if self.anchor is not None:
+            self._place()
         self.NameBox.Focus()
         self.NameBox.SelectAll()
+
+    def _place(self):
+        """Move to the pointer, kept on its monitor; centred on Revit if
+        Win32 can't tell us enough. Loaded comes before the first paint,
+        so the window never shows in the wrong place."""
+        try:
+            hwnd = WindowInteropHelper(self).Handle.ToInt64()
+            rect = screen.window_rect(hwnd)
+            if rect is None:
+                return
+            size = (rect[2] - rect[0], rect[3] - rect[1])
+            work = screen.work_area(self.anchor)
+            if work is not None:
+                offset = placement.scaled_offset(
+                    screen.dpi_scale(self.anchor))
+                x, y = placement.place(self.anchor, size, work, offset)
+            else:
+                owner = screen.window_rect(self.owner_handle) \
+                    if self.owner_handle else None
+                if owner is None:
+                    return
+                x, y = placement.centre_on(owner, size)
+            screen.move_window(hwnd, x, y)
+        except Exception:
+            pass
 
     # ----- edits ------------------------------------------------------
 

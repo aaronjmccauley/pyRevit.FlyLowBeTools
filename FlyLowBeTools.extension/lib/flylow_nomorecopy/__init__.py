@@ -8,17 +8,19 @@ Pure-Python modules (no Revit or .NET imports, tested under CPython 3):
 - detect: is this model change a duplicate, and what should be renamed?
 - names:  the rename form's logic: suggested names, checks, the values
           to write.
+- placement: where the box opens (at the pointer, kept on its monitor).
 
 IronPython-only modules (Revit):
 - revit:    read elements and names, write the rename.
 - listener: watches for duplicates (command binding + DocumentChanged)
             and defers the dialog to an ExternalEvent.
 - dialog:   the rename window.
+- screen:   pointer, keyboard and monitor facts from Win32.
 - toggle:   on/off state shared by the ribbon button and the listener.
 """
 
 APP_NAME = u"NoMoreCopy1"
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 # pyRevit config section, read by both the ribbon button and startup.py.
 CONFIG_SECTION = "NoMoreCopy1"
