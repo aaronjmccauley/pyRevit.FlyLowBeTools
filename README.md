@@ -7,7 +7,7 @@ In-house pyRevit tools for Revit 2025 (pyRevit 6.4, IronPython 2.7), packaged as
 | Valet Lite (v2.2.0) | Library | Family browser: search office libraries with thumbnails, load only the types you need, place them or drag them into a view | [docs/valet-lite.md](docs/valet-lite.md) |
 | Schedule Master (v2.0.0) | Schedules | Edit a schedule in an Excel-style grid (paste, fill down, delete rows, undo) and save as one reviewed Revit undo step, safely in workshared models | [docs/schedule-master.md](docs/schedule-master.md) |
 | Rename&Dup (v1.1.0) | Views | Duplicate and rename views, sheets, legends and schedules in one window: prefix, suffix, find and replace, or a full rename with tokens and a counter, with a live clash-checked preview | [docs/rename-dup.md](docs/rename-dup.md) |
-| NoMoreCopy1 (v1.0.0) | Views | Toggle: duplicate one view or sheet and a rename box pops up (a sheet's views too), so "Copy 1" names never stick | [docs/no-more-copy1.md](docs/no-more-copy1.md) |
+| NoMoreCopy1 (v1.1.0) | Views | Toggle: duplicate one view or sheet and a rename box pops up (a sheet's views too), so "Copy 1" names never stick | [docs/no-more-copy1.md](docs/no-more-copy1.md) |
 
 ## Install
 

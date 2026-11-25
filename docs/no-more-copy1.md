@@ -2,7 +2,7 @@
 
 Rename a duplicate the moment you make it. While NoMoreCopy1 is on, duplicating one view or sheet pops up a small rename box: type the name, press Enter, keep working. "Level 1 Copy 1" never makes it into the model.
 
-Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 1.0.0.
+Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 1.1.0.
 
 ## Install
 
@@ -14,7 +14,7 @@ After pulling an update, click pyRevit → **Reload**.
 
 1. **Turn it on or off** with the NoMoreCopy1 button. The icon shows the state (twin sheets; a slash through them means off). The state is remembered between Revit sessions. It starts on.
 2. **Duplicate one view or sheet** as usual: right-click in the Project Browser, or View → Duplicate View. All duplicate types work: Duplicate, With Detailing, As Dependent, and the sheet duplicate options.
-3. **The rename box appears** once Revit has made the copy.
+3. **The rename box appears** once Revit has made the copy, right at the mouse pointer: where you right-clicked Duplicate (or, for a sheet, by the OK of Revit's Duplicate Sheet box), so your eyes are already on it. It stays on that monitor and flips left or up near an edge. If you started the duplicate from the keyboard, it opens centred on Revit instead.
    - **View, legend or schedule:** one **Name** box, filled with Revit's name and selected, so typing replaces it.
    - **Sheet:** **Number** and **Name**, both filled in. The cursor starts in Name.
 4. **Enter** renames. **Esc** (or **Keep name**) keeps the copy with Revit's name. The copy itself is never undone.
@@ -66,6 +66,8 @@ Rename stays greyed out, and a line under the box says why, while:
 - `FlyLowBeTools.extension/lib/flylow_nomorecopy/`
   - `detect.py`: is a change a duplicate, and what to rename. Pure Python, tested.
   - `names.py`: the rename form: suggested names, suffix, checks. Pure Python, tested. Uses `flylow_rename` for the character checks and " Copy 1" stripping.
+  - `placement.py`: where the box opens. Pure Python, tested.
+  - `screen.py`: pointer position, held keys, monitor working area and DPI from Win32.
   - `listener.py`: command bindings, DocumentChanged, the ExternalEvent.
   - `revit.py`: reads names, writes the rename.
   - `dialog.py`, `rename_dialog.xaml`: the box.
@@ -74,6 +76,8 @@ Rename stays greyed out, and a line under the box says why, while:
 - `dev/make_nomorecopy1_icon.py`: draws the icons.
 
 ## Not yet tested in Revit
+
+- Opening at the pointer: on two monitors with different scaling, near the taskbar, and after a keyboard shortcut (should centre). A shortcut is detected by a key still being held as the command starts, which is best effort: a very quick key tap may read as a mouse start and open the box at wherever the pointer is.
 
 - Which `PostableCommand` duplicate members exist in Revit 2025 and bind (the log says at startup). Anything unbound relies on the "Duplicate" name fallback.
 - Transaction names and added elements for each duplicate type, including the sheet options.
