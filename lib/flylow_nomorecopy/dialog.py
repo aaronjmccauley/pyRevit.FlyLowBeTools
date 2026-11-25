@@ -32,7 +32,7 @@ class RenameDialog(forms.WPFWindow):
     "dialogs open centred" (docs/ui-standards.md section 3).
     """
 
-    def __init__(self, uiapp, form, anchor=None):
+    def __init__(self, uiapp, form, anchor=None, logger=None):
         forms.WPFWindow.__init__(self, XAML)
         theme.load_styles(self)
         theme.apply(self, theme.revit_theme())
@@ -42,6 +42,8 @@ class RenameDialog(forms.WPFWindow):
             pass
         self.form = form
         self.anchor = anchor
+        self.logger = logger
+        self._placed_size = None
         self.owner_handle = None
         try:
             self.owner_handle = uiapp.MainWindowHandle.ToInt64()
@@ -68,6 +70,7 @@ class RenameDialog(forms.WPFWindow):
                 self.SuffixBox.TextChanged += self._suffix_changed
         self.OkButton.Click += self._ok
         self.Loaded += self._loaded
+        self.SizeChanged += self._size_changed
         self._refresh()
 
     # ----- setup ------------------------------------------------------
@@ -99,9 +102,24 @@ class RenameDialog(forms.WPFWindow):
 
     def _loaded(self, sender, args):
         if self.anchor is not None:
+            # Let SizeToContent finish so the measured size is the real one.
+            self.UpdateLayout()
             self._place()
         self.NameBox.Focus()
         self.NameBox.SelectAll()
+
+    def _size_changed(self, sender, args):
+        # A late size change (fonts, the views list) could push the box
+        # off-screen or away from the pointer: place it again.
+        if self.anchor is not None and self._placed_size is not None:
+            self._place()
+
+    def _debug(self, text):
+        if self.logger is not None:
+            try:
+                self.logger.debug(u"NoMoreCopy1: " + text)
+            except Exception:
+                pass
 
     def _place(self):
         """Move to the pointer, kept on its monitor; centred on Revit if
@@ -113,6 +131,8 @@ class RenameDialog(forms.WPFWindow):
             if rect is None:
                 return
             size = (rect[2] - rect[0], rect[3] - rect[1])
+            if size == self._placed_size:
+                return
             work = screen.work_area(self.anchor)
             if work is not None:
                 offset = placement.scaled_offset(
@@ -124,9 +144,14 @@ class RenameDialog(forms.WPFWindow):
                 if owner is None:
                     return
                 x, y = placement.centre_on(owner, size)
-            screen.move_window(hwnd, x, y)
-        except Exception:
-            pass
+            moved = screen.move_window(hwnd, x, y)
+            self._placed_size = size
+            self._debug(u"place anchor={0} size={1} work={2} -> ({3}, {4}) "
+                        u"moved={5} now={6}".format(
+                            self.anchor, size, work, x, y, moved,
+                            screen.window_rect(hwnd)))
+        except Exception as err:
+            self._debug(u"place failed: {0}".format(err))
 
     # ----- edits ------------------------------------------------------
 

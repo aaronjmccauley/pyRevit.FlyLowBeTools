@@ -2,7 +2,7 @@
 
 Rename a duplicate the moment you make it. While NoMoreCopy1 is on, duplicating one view or sheet pops up a small rename box: type the name, press Enter, keep working. "Level 1 Copy 1" never makes it into the model.
 
-Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 1.1.0.
+Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 1.1.1.
 
 ## Install
 
@@ -56,6 +56,7 @@ Rename stays greyed out, and a line under the box says why, while:
 ## If something goes wrong
 
 - **No box after a duplicate:** check the button shows on. Turn on debug mode and duplicate again; the log shows whether the change was seen and what was added.
+- **The box opens far from the pointer:** turn on debug mode, duplicate again, and look in the log for two lines: `NoMoreCopy1: anchor=(x, y) keyboard=... armed=...` (where the pointer was as the duplicate landed, and whether a held key made it centre) and `NoMoreCopy1: place anchor=... size=... work=... -> (x, y) moved=... now=...` (the monitor area it used and where the box ended up).
 - **The box appears twice after a pyRevit Reload:** it shouldn't (Reload stops the old listener). Restart Revit and report it.
 - **Other errors:** pyRevit → Settings → Logging.
 
