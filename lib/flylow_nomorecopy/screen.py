@@ -2,10 +2,24 @@
 """Pointer, keyboard and monitor facts from Win32. IronPython (Revit) only.
 
 Physical pixels throughout. Every call returns a safe default (None,
-False or 1.0) if Win32 says no, so the dialog simply falls back to
+False or 1.0) if Windows says no, so the dialog simply falls back to
 opening centred on Revit.
+
+The pointer and the monitor's working area come from .NET
+(System.Windows.Forms Cursor and Screen), which is reliable from
+IronPython; raw Win32 via ctypes is the fallback. Handles (HMONITOR) are
+pointers, so their ctypes return type is set to c_void_p: the default
+int would cut a 64-bit handle in half and every later call would fail.
 """
 import ctypes
+
+import clr
+
+try:
+    clr.AddReference("System.Windows.Forms")
+    clr.AddReference("System.Drawing")
+except Exception:
+    pass
 
 _MONITOR_DEFAULTTONEAREST = 2
 _MDT_EFFECTIVE_DPI = 0
@@ -36,6 +50,12 @@ def _user32():
 def cursor_pos():
     """(x, y) of the mouse pointer, or None."""
     try:
+        from System.Windows.Forms import Cursor
+        position = Cursor.Position
+        return int(position.X), int(position.Y)
+    except Exception:
+        pass
+    try:
         point = _Point()
         if _user32().GetCursorPos(ctypes.byref(point)):
             return point.x, point.y
@@ -58,17 +78,32 @@ def key_held():
 
 
 def _monitor(point):
-    return _user32().MonitorFromPoint(_Point(point[0], point[1]),
-                                      _MONITOR_DEFAULTTONEAREST)
+    """HMONITOR nearest the point. POINT is passed by value, which on
+    64-bit Windows means one 64-bit integer (y in the high half)."""
+    user32 = _user32()
+    user32.MonitorFromPoint.restype = ctypes.c_void_p
+    packed = ((int(point[1]) & 0xFFFFFFFF) << 32) | (int(point[0])
+                                                     & 0xFFFFFFFF)
+    return user32.MonitorFromPoint(ctypes.c_ulonglong(packed),
+                                   _MONITOR_DEFAULTTONEAREST)
 
 
 def work_area(point):
     """(left, top, right, bottom) of the working area (taskbar left out)
     of the monitor nearest the point, or None."""
     try:
+        from System.Drawing import Point
+        from System.Windows.Forms import Screen
+        area = Screen.FromPoint(Point(int(point[0]), int(point[1]))) \
+            .WorkingArea
+        return area.Left, area.Top, area.Right, area.Bottom
+    except Exception:
+        pass
+    try:
         info = _MonitorInfo()
         info.cbSize = ctypes.sizeof(_MonitorInfo)
-        if _user32().GetMonitorInfoW(_monitor(point), ctypes.byref(info)):
+        if _user32().GetMonitorInfoW(ctypes.c_void_p(_monitor(point)),
+                                     ctypes.byref(info)):
             r = info.rcWork
             return r.left, r.top, r.right, r.bottom
     except Exception:
@@ -81,7 +116,8 @@ def dpi_scale(point):
     try:
         x, y = ctypes.c_uint(), ctypes.c_uint()
         result = ctypes.windll.shcore.GetDpiForMonitor(
-            _monitor(point), _MDT_EFFECTIVE_DPI, ctypes.byref(x),
+            ctypes.c_void_p(_monitor(point)), _MDT_EFFECTIVE_DPI,
+            ctypes.byref(x),
             ctypes.byref(y))
         if result == 0 and x.value:
             return x.value / 96.0

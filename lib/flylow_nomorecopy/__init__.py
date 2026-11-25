@@ -20,7 +20,7 @@ IronPython-only modules (Revit):
 """
 
 APP_NAME = u"NoMoreCopy1"
-__version__ = "1.1.0"
+__version__ = "1.1.1"
 
 # pyRevit config section, read by both the ribbon button and startup.py.
 CONFIG_SECTION = "NoMoreCopy1"

@@ -60,9 +60,9 @@ class Listener(object):
         self.logger = logger
         self.enabled = False
         self.armed = False
-        # The Duplicate command was started with the mouse (not a key),
-        # so the box opens at the pointer.
-        self.by_mouse = False
+        # A key was held as a bound Duplicate command started (shortcut,
+        # or Enter on a menu): the box then opens centred on Revit.
+        self.key_at_start = False
         self.pending = None      # {"doc": Document, "added": [...]}
         self.bindings = []       # [(RevitCommandId, AddInCommandBinding)]
         self.event = None
@@ -91,7 +91,7 @@ class Listener(object):
             self._unbind()
             self.pending = None
             self.armed = False
-            self.by_mouse = False
+            self.key_at_start = False
         self.enabled = state
         self.logger.debug(u"{0}: {1}".format(APP_NAME,
                                              u"on" if state else u"off"))
@@ -153,9 +153,7 @@ class Listener(object):
     def _on_before(self, sender, args):
         try:
             self.armed = True
-            # A key held as the command starts means a shortcut (or Enter
-            # on a menu): the box then opens centred on Revit instead.
-            self.by_mouse = not screen.key_held()
+            self.key_at_start = screen.key_held()
             # The event runs after the command ends, done or cancelled, so
             # the listener is always disarmed again.
             self._raise()
@@ -179,24 +177,37 @@ class Listener(object):
             if not any(a["kind"] for a in added):
                 return
             if self.pending is None or not self.pending["doc"].Equals(doc):
-                self.pending = {"doc": doc, "added": []}
+                self.pending = {"doc": doc, "added": [],
+                                "anchor": self._anchor_now()}
             self.pending["added"].extend(added)
             self._raise()
         except Exception:
             self.logger.debug(traceback.format_exc())
 
+    def _anchor_now(self):
+        """Where the box should open, read as the duplicate lands: the
+        pointer is on the menu item just clicked (or the OK of Revit's
+        Duplicate Sheet box), before the user can move on. None (centre
+        on Revit) if the duplicate came from the keyboard. Works whether
+        or not a command binding fired."""
+        keyboard = self.key_at_start or screen.key_held()
+        anchor = None if keyboard else screen.cursor_pos()
+        self.logger.debug(u"{0}: anchor={1} keyboard={2} armed={3}".format(
+            APP_NAME, anchor, keyboard, self.armed))
+        return anchor
+
     def on_idle(self, uiapp):
         pending, self.pending, self.armed = self.pending, None, False
-        by_mouse, self.by_mouse = self.by_mouse, False
+        self.key_at_start = False
         if not pending or not self.enabled:
             return
         try:
-            self._offer_rename(uiapp, pending, by_mouse)
+            self._offer_rename(uiapp, pending)
         except Exception:
             self.logger.error(u"{0}: {1}".format(APP_NAME,
                                                  traceback.format_exc()))
 
-    def _offer_rename(self, uiapp, pending, by_mouse):
+    def _offer_rename(self, uiapp, pending):
         target = detect.pick_target(pending["added"])
         if target is None:
             return
@@ -217,13 +228,9 @@ class Listener(object):
         form = names.RenameForm(info["kind"], info,
                                 revit.existing_names(doc), views)
 
-        # At the pointer: next to the menu item just clicked (or the OK of
-        # Revit's Duplicate Sheet box). Only when the command was started
-        # by mouse; the name-match fallback doesn't know, so it centres.
-        anchor = screen.cursor_pos() if by_mouse else None
-
         from flylow_nomorecopy.dialog import RenameDialog
-        dialog = RenameDialog(uiapp, form, anchor)
+        dialog = RenameDialog(uiapp, form, pending.get("anchor"),
+                              self.logger)
         dialog.ShowDialog()
         if not dialog.confirmed or not form.has_changes():
             return
