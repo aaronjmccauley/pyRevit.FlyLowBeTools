@@ -28,7 +28,7 @@ FlyLowBeTools.extension/          the pyRevit extension (only this is loaded by 
   lib/flylow_ui/                  shared UI palette and WPF theme, importable by every tool
   lib/flylow_rename/              shared rename engine (rules, tokens, sheet numbers)
 docs/                             one page per tool
-  handoffs/                       dated session handoff notes (YYYY.MM.DD Handoff - <Tool>.md)
+  handoffs/                       dated coding-session handoffs (YYYY.MM.DD Handoff - <Topic>.md)
   ui-standards.md                 house look: colours, magenta icons, tagline
 tests/<tool>/                     pytest suites for pure-Python code
 dev/                              developer scripts (icon generator)
