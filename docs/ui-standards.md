@@ -78,6 +78,7 @@ If a window has keyboard shortcuts, people should never have to guess them.
 - **Bottom-left of the status bar:** a short hint for what's selected right now, in `Key action · Key action` form (`Del delete rows · Ctrl+Z undo`). It changes with the selection and while a cell is being edited. Muted text (`FgMuted`), never magenta.
 - **A "?" beside it** whose tooltip lists every shortcut, one per line.
 - **Search boxes say how to reach them** in their placeholder when typing anywhere focuses them ("Type anywhere to search").
+- Small dialogs whose only keys are Enter and Esc (NoMoreCopy1's rename box) show the hint line bottom-left and skip the "?": there's nothing more to list.
 - Keep the hint text in a pure-Python module so tests can check it (Schedule Master: `schedule_master/hints.py`).
 
 ## Checklist (new tools, and existing tools when touched)

@@ -7,6 +7,7 @@ In-house pyRevit tools for Revit 2025 (pyRevit 6.4, IronPython 2.7), packaged as
 | Valet Lite (v2.2.0) | Library | Family browser: search office libraries with thumbnails, load only the types you need, place them or drag them into a view | [docs/valet-lite.md](docs/valet-lite.md) |
 | Schedule Master (v2.0.0) | Schedules | Edit a schedule in an Excel-style grid (paste, fill down, delete rows, undo) and save as one reviewed Revit undo step, safely in workshared models | [docs/schedule-master.md](docs/schedule-master.md) |
 | Rename&Dup (v1.1.0) | Views | Duplicate and rename views, sheets, legends and schedules in one window: prefix, suffix, find and replace, or a full rename with tokens and a counter, with a live clash-checked preview | [docs/rename-dup.md](docs/rename-dup.md) |
+| NoMoreCopy1 (v1.0.0) | Views | Toggle: duplicate one view or sheet and a rename box pops up (a sheet's views too), so "Copy 1" names never stick | [docs/no-more-copy1.md](docs/no-more-copy1.md) |
 
 ## Install
 
@@ -23,10 +24,12 @@ FlyLowBeTools.extension/          the pyRevit extension (only this is loaded by 
   FlyLowBeTools.tab/
     Library.panel/ValetLite.pushbutton/
     Schedules.panel/Schedule Master.pushbutton/
-  lib/flylow_ui/                  shared UI palette, importable by every tool
     Views.panel/RenameDup.pushbutton/
+    Views.panel/NoMoreCopy1.smartbutton/
+  startup.py                      runs when pyRevit loads (starts NoMoreCopy1's listener)
   lib/flylow_ui/                  shared UI palette and WPF theme, importable by every tool
   lib/flylow_rename/              shared rename engine (rules, tokens, sheet numbers)
+  lib/flylow_nomorecopy/          NoMoreCopy1: duplicate detection, rename form, listener
 docs/                             one page per tool
   handoffs/                       dated coding-session handoffs (YYYY.MM.DD Handoff - <Topic>.md)
   ui-standards.md                 house look: colours, magenta icons, tagline
@@ -52,4 +55,4 @@ python3 -m pytest
 
 ## Versions and history
 
-Tools are versioned separately. Tags are prefixed with the tool name (`schedule-master-v2.0.0`, `valet-lite-v2.2.0`, `rename-dup-v1.1.0`; Schedule Master's tags up to v1.2.0 use its old name, `schedule-editor-v1.2.0`). Each tool keeps its original history: Valet Lite came from `aaronjmccauley/Valet-Lite` and Schedule Master (then Schedule Editor) from its own repository.
+Tools are versioned separately. Tags are prefixed with the tool name (`schedule-master-v2.0.0`, `valet-lite-v2.2.0`, `rename-dup-v1.1.0`, `nomorecopy1-v1.0.0`; Schedule Master's tags up to v1.2.0 use its old name, `schedule-editor-v1.2.0`). Each tool keeps its original history: Valet Lite came from `aaronjmccauley/Valet-Lite` and Schedule Master (then Schedule Editor) from its own repository.

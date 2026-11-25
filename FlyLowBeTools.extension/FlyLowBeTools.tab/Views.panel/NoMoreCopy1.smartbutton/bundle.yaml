@@ -1,0 +1,8 @@
+title: NoMoreCopy1
+tooltip: >-
+  Turn the rename-on-duplicate box on or off. While it's on, duplicating
+  one view or sheet pops up a small rename box (Enter renames, Esc keeps
+  Revit's name), so "Copy 1" never sticks. A duplicated sheet's views are
+  renamed too, with the sheet's suffix. Duplicating several items at once
+  is left alone: that's Rename&Dup's job.
+author: Aaron McCauley
