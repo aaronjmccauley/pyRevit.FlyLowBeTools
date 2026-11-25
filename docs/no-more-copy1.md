@@ -2,7 +2,7 @@
 
 Rename a duplicate the moment you make it. While NoMoreCopy1 is on, duplicating one view or sheet pops up a small rename box: type the name, press Enter, keep working. "Level 1 Copy 1" never makes it into the model.
 
-Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 1.1.1.
+Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 1.1.2.
 
 ## Install
 
@@ -47,16 +47,18 @@ Rename stays greyed out, and a line under the box says why, while:
 - **Undo.** The rename is its own step, "NoMoreCopy1: rename". Ctrl+Z undoes the rename first, then the duplicate.
 - **Cost.** One handler, loaded once. Turning the toggle off unsubscribes it completely.
 - **Errors** are logged and never block the duplicate. If Revit refuses a name, a message lists it and the rest of the rename is kept.
-- **Seeing what it sees.** Turn on pyRevit's debug mode (pyRevit → Settings) and the log shows, for each change, the operation, the transaction names and the added views. Which commands got bound is logged at startup.
+- **Seeing what it sees.** NoMoreCopy1 keeps its own log at `%APPDATA%\pyRevit\NoMoreCopy1.log`, with no debug mode needed. The listener runs inside Revit's events, so its messages never reach a pyRevit output window. Each startup writes the version and which commands were bound. Each duplicate writes the command start, the change, the target, where the pointer was, and where the box was placed. Past 256 KB the file is renamed `NoMoreCopy1.old.log` and a new one starts.
 
 ## Where things are kept
 
 - **On/off state:** pyRevit's config, section `NoMoreCopy1`, key `enabled`.
+- **Log:** `%APPDATA%\pyRevit\NoMoreCopy1.log` (paste that into the File Explorer address bar).
+- **Installed version:** the last `starting` line in the log, or `__version__` in `lib\flylow_nomorecopy\__init__.py` in the installed extension folder.
 
 ## If something goes wrong
 
-- **No box after a duplicate:** check the button shows on. Turn on debug mode and duplicate again; the log shows whether the change was seen and what was added.
-- **The box opens far from the pointer:** turn on debug mode, duplicate again, and look in the log for two lines: `NoMoreCopy1: anchor=(x, y) keyboard=... armed=...` (where the pointer was as the duplicate landed, and whether a held key made it centre) and `NoMoreCopy1: place anchor=... size=... work=... -> (x, y) moved=... now=...` (the monitor area it used and where the box ended up).
+- **No box after a duplicate:** check the button shows on. Duplicate again and open the log: it shows whether the command and the change were seen, and what was added.
+- **The box opens far from the pointer:** duplicate again and look at the newest lines in the log. `anchor=(x, y) keyboard=... armed=...` says where the pointer was as the duplicate landed, and whether a held key made the box centre. `place anchor=... size=... work=... -> (x, y) moved=... now=...` says which monitor area it used and where the box ended up.
 - **The box appears twice after a pyRevit Reload:** it shouldn't (Reload stops the old listener). Restart Revit and report it.
 - **Other errors:** pyRevit → Settings → Logging.
 
