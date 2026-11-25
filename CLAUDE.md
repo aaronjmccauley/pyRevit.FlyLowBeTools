@@ -20,5 +20,5 @@ When work touches an existing tool that doesn't meet these rules yet, bring it i
 - New tool = pushbutton folder under a panel, a page in `docs/`, tests in `tests/<tool>/`.
 - Shared code goes in `FlyLowBeTools.extension/lib/` (on every bundle's path). Give packages a unique prefix (`flylow_`) so they never clash with pyRevit's own libraries.
 - Work on a branch, open a pull request, merge to `main`.
-- Session handoffs go in `docs/handoffs/` as `YYYY.MM.DD Handoff - <Topic>.md`.
+- Coding session handoffs go in `docs/handoffs/` as `YYYY.MM.DD Handoff - <Topic>.md`. A session with no coding (planning, office rollout, Revit standards, Drive organisation) writes its handoff in Aaron's Drive instead: `02_Programming/20_FlyLowBeTools/90_Handoffs`. Specs, test captures and rollout material also live in that Drive folder; code and docs stay here.
 - Run `python3 -m pytest` before committing.
