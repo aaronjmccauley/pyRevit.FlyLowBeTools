@@ -4,7 +4,6 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BUTTON = os.path.join(HERE, "..", "..", "FlyLowBeTools.extension",
-                      "FlyLowBeTools.tab", "Library.panel",
+BUTTON = os.path.join(HERE, "..", "..", "FlyLowBeTools.tab", "Library.panel",
                       "ValetLite.pushbutton")
 sys.path.insert(0, os.path.normpath(BUTTON))

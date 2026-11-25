@@ -8,16 +8,19 @@ import io
 import os
 import re
 
-ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                    "FlyLowBeTools.extension")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# What pyRevit loads: the repo root is the extension.
+LOADED = ("FlyLowBeTools.tab", "lib")
 CODING = re.compile(br"^[ \t\f]*#.*?coding[:=][ \t]*([-\w.]+)")
 
 
 def _py_files():
-    for dirpath, _, names in os.walk(ROOT):
-        for name in names:
-            if name.endswith(".py"):
-                yield os.path.join(dirpath, name)
+    yield os.path.join(ROOT, "startup.py")
+    for folder in LOADED:
+        for dirpath, _, names in os.walk(os.path.join(ROOT, folder)):
+            for name in names:
+                if name.endswith(".py"):
+                    yield os.path.join(dirpath, name)
 
 
 def test_non_ascii_sources_declare_encoding():

@@ -4,7 +4,7 @@ Every FlyLowBeTools tool should look like part of one toolbar. These rules apply
 
 Known gap: Valet Lite keeps its own window palette; apart from the tagline magenta, its colours don't come from `flylow_ui.palette` yet.
 
-The colours live in one file: [`FlyLowBeTools.extension/lib/flylow_ui/palette.py`](../FlyLowBeTools.extension/lib/flylow_ui/palette.py). Import from it; never retype a hex value in a tool.
+The colours live in one file: [`lib/flylow_ui/palette.py`](../lib/flylow_ui/palette.py). Import from it; never retype a hex value in a tool.
 
 ```python
 from flylow_ui import palette   # pyRevit puts the extension lib/ on the path
