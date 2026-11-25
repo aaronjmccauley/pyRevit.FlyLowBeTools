@@ -1,0 +1,75 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Rename View"
+        Width="440" SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        FontFamily="Segoe UI" FontSize="12"
+        Background="{DynamicResource Bg}"
+        Foreground="{DynamicResource Fg}">
+    <!-- A small dialog: no tagline (docs/ui-standards.md section 4). -->
+    <Grid Margin="14,12,14,10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Sheet number (sheets only) -->
+        <StackPanel x:Name="NumberPanel" Grid.Row="0" Margin="0,0,0,8" Visibility="Collapsed">
+            <TextBlock Text="Number" Style="{DynamicResource Label}" Margin="0,0,0,3"/>
+            <TextBox x:Name="NumberBox" Height="26" VerticalContentAlignment="Center"
+                     ToolTip="The new sheet's number. Every sheet number in the project must be different."/>
+            <TextBlock x:Name="NumberMsg" Style="{DynamicResource Muted}" TextWrapping="Wrap"
+                       Margin="0,3,0,0" Visibility="Collapsed"/>
+        </StackPanel>
+
+        <!-- Name -->
+        <StackPanel Grid.Row="1" Margin="0,0,0,8">
+            <TextBlock Text="Name" Style="{DynamicResource Label}" Margin="0,0,0,3"/>
+            <TextBox x:Name="NameBox" Height="26" VerticalContentAlignment="Center"
+                     ToolTip="The new name. It starts as Revit's name, selected, so typing replaces it."/>
+            <TextBlock x:Name="NameMsg" Style="{DynamicResource Muted}" TextWrapping="Wrap"
+                       Margin="0,3,0,0" Visibility="Collapsed"/>
+        </StackPanel>
+
+        <!-- Views copied with the sheet (sheets only) -->
+        <Border x:Name="ViewsPanel" Grid.Row="2" Style="{DynamicResource Section}"
+                Margin="0,2,0,8" Visibility="Collapsed">
+            <StackPanel>
+                <TextBlock Text="Views copied with the sheet" Style="{DynamicResource Heading}"/>
+                <Grid Margin="0,0,0,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Suffix" Style="{DynamicResource Label}"/>
+                    <TextBox x:Name="SuffixBox" Grid.Column="1" Height="26" VerticalContentAlignment="Center"
+                             ToolTip="Added to each view's name. It follows what you add after the sheet's name (Plans - Option B gives &quot; - Option B&quot;), or type your own. Leave it empty to keep Revit's names."/>
+                </Grid>
+                <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="ViewRows"/>
+                </ScrollViewer>
+            </StackPanel>
+        </Border>
+
+        <!-- Hint and buttons -->
+        <Grid Grid.Row="3" Margin="0,4,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="Hint" Style="{DynamicResource Muted}" VerticalAlignment="Center"
+                       Text="Enter rename · Esc keep Revit's name"/>
+            <Button x:Name="OkButton" Grid.Column="1" Content="Rename" IsDefault="True"
+                    Style="{DynamicResource AccentButton}" MinWidth="84" Margin="8,0,0,0"
+                    ToolTip="Apply the new names (Enter)."/>
+            <Button x:Name="CancelButton" Grid.Column="2" Content="Keep name" IsCancel="True"
+                    MinWidth="84" Margin="8,0,0,0"
+                    ToolTip="Keep the copy with Revit's name (Esc). The copy itself is never undone."/>
+        </Grid>
+    </Grid>
+</Window>
