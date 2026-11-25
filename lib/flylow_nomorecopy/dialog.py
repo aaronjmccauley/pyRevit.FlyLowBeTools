@@ -8,7 +8,7 @@ module moves text between the boxes and the RenameForm.
 """
 import os
 
-from System.Windows import Thickness, Visibility, WindowStartupLocation
+from System.Windows import Thickness, Visibility
 from System.Windows.Controls import StackPanel, TextBlock, TextBox
 from System.Windows.Interop import WindowInteropHelper
 
@@ -49,9 +49,10 @@ class RenameDialog(forms.WPFWindow):
             self.owner_handle = uiapp.MainWindowHandle.ToInt64()
         except Exception:
             pass
-        if anchor is not None:
-            # Placed in _loaded, once WPF knows the window's size.
-            self.WindowStartupLocation = WindowStartupLocation.Manual
+        # The XAML opens it centred on Revit (CenterOwner). With an anchor
+        # it's then moved to the pointer in _loaded, so if anything in
+        # that move fails the box is still centred, never left wherever
+        # Windows' default position happens to be.
         self.confirmed = False
         self._updating = False
         self._view_boxes = {}   # view id -> (TextBox, message TextBlock)
@@ -71,6 +72,7 @@ class RenameDialog(forms.WPFWindow):
         self.OkButton.Click += self._ok
         self.Loaded += self._loaded
         self.SizeChanged += self._size_changed
+        self.ContentRendered += self._rendered
         self._refresh()
 
     # ----- setup ------------------------------------------------------
@@ -107,6 +109,13 @@ class RenameDialog(forms.WPFWindow):
             self._place()
         self.NameBox.Focus()
         self.NameBox.SelectAll()
+
+    def _rendered(self, sender, args):
+        # Last check after the first paint, in case WPF re-applied its
+        # centring once SizeToContent settled.
+        if self.anchor is not None:
+            self._placed_size = None
+            self._place()
 
     def _size_changed(self, sender, args):
         # A late size change (fonts, the views list) could push the box
