@@ -1,13 +1,22 @@
 # -*- coding: utf-8 -*-
-"""FlyLow > Reload: reload pyRevit without leaving the FlyLowBeTools tab.
+"""FlyLow > Update & Reload: pull the latest FlyLowBeTools from GitHub,
+then reload pyRevit. Shift+click reloads without updating.
 
-Runs pyRevit's own reload (sessionmgr.reload_pyrevit, as pyRevit > Reload
-does), so it reloads every extension. It first checks that no modeless
-FlyLowBeTools window is open, because a reload leaves such a window with
-dead handlers (see flylow_session). NoMoreCopy1's listener restarts by
-itself: startup.py runs again and stops the previous listener first.
+The update is a fast-forward of the extension's own Git folder, wherever
+it's installed (flylow_session.gitsync). It never merges or overwrites a
+file edited by hand: anything like that is reported and the reload goes
+ahead without updating.
+
+The reload is pyRevit's own (sessionmgr.reload_pyrevit, as pyRevit >
+Reload does), so it reloads every extension. It first checks that no
+modeless FlyLowBeTools window is open, because a reload leaves such a
+window with dead handlers (see flylow_session). NoMoreCopy1's listener
+restarts by itself: startup.py runs again and stops the previous
+listener first.
 """
-from pyrevit import forms, script
+import os
+
+from pyrevit import EXEC_PARAMS, forms, script
 from pyrevit.loader import sessioninfo, sessionmgr
 
 from flylow_session import APP_NAME, blocking_message, open_windows
@@ -18,6 +27,15 @@ message = blocking_message(open_windows())
 if message:
     forms.alert(message, title=APP_NAME)
     script.exit()
+
+if not EXEC_PARAMS.config_mode:     # Shift+click skips the update
+    from flylow_session import gitsync, update
+    action, note = gitsync.sync(os.path.dirname(os.path.abspath(__file__)),
+                                logger)
+    logger.info(u"Update: {0}".format(action))
+    if note:
+        forms.alert(note, title=APP_NAME,
+                    warn_icon=action not in (update.UPDATE,))
 
 logger.info(u"Reloading pyRevit...")
 sessionmgr.reload_pyrevit()

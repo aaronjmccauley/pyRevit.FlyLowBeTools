@@ -52,10 +52,10 @@ def test_a_failing_lookup_does_not_block():
 def test_messages():
     assert fs.blocking_message(["Schedule Master"]) == (
         u"Schedule Master is open. Close it first (save any edits), "
-        u"then click Reload again.")
+        u"then click Update & Reload again.")
     assert fs.blocking_message(["Valet Lite", "Schedule Master"]) == (
         u"Valet Lite and Schedule Master are open. Close them first "
-        u"(save any edits), then click Reload again.")
+        u"(save any edits), then click Update & Reload again.")
 
 
 # ----- the tools really publish to these slots ---------------------------

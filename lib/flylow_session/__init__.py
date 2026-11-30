@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Session helpers for the FlyLow > Reload button.
+"""Session helpers for the FlyLow > Update & Reload button.
 
 A reload clears pyRevit's script engines, so a FlyLowBeTools window that
 stays open across it (Valet Lite, Schedule Master) is left with dead
@@ -10,9 +10,9 @@ until the windows are closed.
 Pure Python apart from the default AppDomain lookup, so pytest runs it.
 """
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
-APP_NAME = "Reload"
+APP_NAME = "Update & Reload"
 
 VALET_LITE_SLOT = "ValetLite.MainWindow"
 SCHEDULE_MASTER_SLOT = "FlyLowBeTools.ScheduleMaster.MainWindow"
@@ -59,4 +59,4 @@ def blocking_message(names):
         verb = "are"
         pronoun = "them"
     return (u"{0} {1} open. Close {2} first (save any edits), then click "
-            u"Reload again.".format(listed, verb, pronoun))
+            u"Update & Reload again.".format(listed, verb, pronoun))
