@@ -1,0 +1,7 @@
+# Panel order on the FlyLowBeTools tab, left to right. Without this list
+# pyRevit sorts panels alphabetically. Add every new panel here.
+layout:
+  - FlyLow
+  - Library
+  - Schedules
+  - Views
