@@ -32,7 +32,7 @@ from Autodesk.Revit.UI import (
 from Autodesk.Revit.UI.Events import BeforeExecutedEventArgs
 
 from flylow_nomorecopy import (
-    APP_NAME, __version__, detect, names, revit, screen, toggle,
+    APP_NAME, __version__, detect, names, revit, toggle,
 )
 from flylow_nomorecopy.log import Tee
 
@@ -63,9 +63,6 @@ class Listener(object):
         self.logger = logger
         self.enabled = False
         self.armed = False
-        # A key was held as a bound Duplicate command started (shortcut,
-        # or Enter on a menu): the box then opens centred on Revit.
-        self.key_at_start = False
         self.pending = None      # {"doc": Document, "added": [...]}
         self.bindings = []       # [(RevitCommandId, AddInCommandBinding)]
         self.event = None
@@ -94,7 +91,6 @@ class Listener(object):
             self._unbind()
             self.pending = None
             self.armed = False
-            self.key_at_start = False
         self.enabled = state
         self.logger.info(u"{0}: {1}".format(APP_NAME,
                                             u"on" if state else u"off"))
@@ -156,9 +152,8 @@ class Listener(object):
     def _on_before(self, sender, args):
         try:
             self.armed = True
-            self.key_at_start = screen.key_held()
-            self.logger.debug(u"{0}: Duplicate command started, key held={1}"
-                              .format(APP_NAME, self.key_at_start))
+            self.logger.debug(u"{0}: Duplicate command started"
+                              .format(APP_NAME))
             # The event runs after the command ends, done or cancelled, so
             # the listener is always disarmed again.
             self._raise()
@@ -182,28 +177,14 @@ class Listener(object):
             if not any(a["kind"] for a in added):
                 return
             if self.pending is None or not self.pending["doc"].Equals(doc):
-                self.pending = {"doc": doc, "added": [],
-                                "anchor": self._anchor_now()}
+                self.pending = {"doc": doc, "added": []}
             self.pending["added"].extend(added)
             self._raise()
         except Exception:
             self.logger.debug(traceback.format_exc())
 
-    def _anchor_now(self):
-        """Where the box should open, read as the duplicate lands: the
-        pointer is on the menu item just clicked (or the OK of Revit's
-        Duplicate Sheet box), before the user can move on. None (centre
-        on Revit) if the duplicate came from the keyboard. Works whether
-        or not a command binding fired."""
-        keyboard = self.key_at_start or screen.key_held()
-        anchor = None if keyboard else screen.cursor_pos()
-        self.logger.debug(u"{0}: anchor={1} keyboard={2} armed={3}".format(
-            APP_NAME, anchor, keyboard, self.armed))
-        return anchor
-
     def on_idle(self, uiapp):
         pending, self.pending, self.armed = self.pending, None, False
-        self.key_at_start = False
         if not pending or not self.enabled:
             return
         try:
@@ -241,8 +222,7 @@ class Listener(object):
                                 revit.existing_names(doc), views)
 
         from flylow_nomorecopy.dialog import RenameDialog
-        dialog = RenameDialog(uiapp, form, pending.get("anchor"),
-                              self.logger)
+        dialog = RenameDialog(uiapp, form, self.logger)
         dialog.ShowDialog()
         self.logger.debug(u"{0}: closed confirmed={1} changes={2}".format(
             APP_NAME, dialog.confirmed, form.has_changes()))

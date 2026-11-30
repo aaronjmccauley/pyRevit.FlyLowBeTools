@@ -1,13 +1,16 @@
 # -*- coding: utf-8 -*-
-"""Pointer, keyboard and monitor facts from Win32. IronPython (Revit) only.
+"""Window and monitor facts from Win32. IronPython (Revit) only.
 
-Physical pixels throughout. Every call returns a safe default (None,
-False or 1.0) if Windows says no, so the dialog simply falls back to
+Physical pixels throughout. Every call returns a safe default (None or
+an empty list) if Windows says no, so the dialog simply falls back to
 opening centred on Revit.
 
-The pointer and the monitor's working area come from .NET
-(System.Windows.Forms Cursor and Screen), which is reliable from
-IronPython; raw Win32 via ctypes is the fallback. Handles (HMONITOR) are
+Revit's panels (Project Browser, Properties) are real windows with
+their own handles, docked inside the main window or floating as
+top-level windows of the Revit process. revit_windows() walks both with
+FindWindowEx, which needs no callback (ctypes callbacks are fragile in
+IronPython). The monitor's working area comes from .NET
+(System.Windows.Forms Screen), with raw Win32 as the fallback. Handles (HMONITOR) are
 pointers, so their ctypes return type is set to c_void_p: the default
 int would cut a 64-bit handle in half and every later call would fail.
 """
@@ -22,15 +25,10 @@ except Exception:
     pass
 
 _MONITOR_DEFAULTTONEAREST = 2
-_MDT_EFFECTIVE_DPI = 0
 _SWP_NOSIZE, _SWP_NOZORDER, _SWP_NOACTIVATE = 0x0001, 0x0004, 0x0010
-# Virtual keys checked for "a key is held right now": everything from
-# Backspace up, which skips the mouse buttons (0x01-0x06).
-_FIRST_KEY, _LAST_KEY = 0x08, 0xFE
-
-
-class _Point(ctypes.Structure):
-    _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+# Safety cap on how many windows one search visits; Revit has a few
+# hundred to a few thousand.
+MAX_WINDOWS = 20000
 
 
 class _Rect(ctypes.Structure):
@@ -45,36 +43,6 @@ class _MonitorInfo(ctypes.Structure):
 
 def _user32():
     return ctypes.windll.user32
-
-
-def cursor_pos():
-    """(x, y) of the mouse pointer, or None."""
-    try:
-        from System.Windows.Forms import Cursor
-        position = Cursor.Position
-        return int(position.X), int(position.Y)
-    except Exception:
-        pass
-    try:
-        point = _Point()
-        if _user32().GetCursorPos(ctypes.byref(point)):
-            return point.x, point.y
-    except Exception:
-        pass
-    return None
-
-
-def key_held():
-    """True if any keyboard key is down right now (the command most
-    likely came from a keyboard shortcut or Enter on a menu)."""
-    try:
-        state = _user32().GetAsyncKeyState
-        for key in range(_FIRST_KEY, _LAST_KEY + 1):
-            if state(key) & 0x8000:
-                return True
-    except Exception:
-        pass
-    return False
 
 
 def _monitor(point):
@@ -111,21 +79,6 @@ def work_area(point):
     return None
 
 
-def dpi_scale(point):
-    """The monitor's scale factor (1.0 = 96 dpi, 1.5 = 144 dpi)."""
-    try:
-        x, y = ctypes.c_uint(), ctypes.c_uint()
-        result = ctypes.windll.shcore.GetDpiForMonitor(
-            ctypes.c_void_p(_monitor(point)), _MDT_EFFECTIVE_DPI,
-            ctypes.byref(x),
-            ctypes.byref(y))
-        if result == 0 and x.value:
-            return x.value / 96.0
-    except Exception:
-        pass
-    return 1.0
-
-
 def window_rect(hwnd):
     """(left, top, right, bottom) of a window in physical pixels, or
     None."""
@@ -146,3 +99,68 @@ def move_window(hwnd, x, y):
             _SWP_NOSIZE | _SWP_NOZORDER | _SWP_NOACTIVATE))
     except Exception:
         return False
+
+
+def _setup(user32):
+    user32.FindWindowExW.restype = ctypes.c_void_p
+    user32.FindWindowExW.argtypes = [ctypes.c_void_p, ctypes.c_void_p,
+                                     ctypes.c_wchar_p, ctypes.c_wchar_p]
+
+
+def _children(user32, parent):
+    """Direct child window handles of `parent` (None = the desktop, so
+    top-level windows)."""
+    child = None
+    while True:
+        child = user32.FindWindowExW(parent, child, None, None)
+        if not child:
+            return
+        yield child
+
+
+def _text(user32, hwnd):
+    try:
+        length = user32.GetWindowTextLengthW(ctypes.c_void_p(hwnd))
+        if length <= 0:
+            return u""
+        buf = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(ctypes.c_void_p(hwnd), buf, length + 1)
+        return buf.value
+    except Exception:
+        return u""
+
+
+def _pid(user32, hwnd):
+    pid = ctypes.c_ulong()
+    user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(pid))
+    return pid.value
+
+
+def revit_windows(main_hwnd):
+    """Every window of this Revit, as (text, rect, visible) entries: the
+    main window and all its descendants (docked panels), plus Revit's
+    other top-level windows and their descendants (floating panels).
+    Empty list if Windows says no."""
+    found = []
+    try:
+        user32 = _user32()
+        _setup(user32)
+        own_pid = ctypes.windll.kernel32.GetCurrentProcessId()
+        roots = [ctypes.c_void_p(main_hwnd).value] if main_hwnd else []
+        for top in _children(user32, None):
+            if top not in roots and _pid(user32, top) == own_pid:
+                roots.append(top)
+        stack = list(reversed(roots))
+        visited = 0
+        while stack and visited < MAX_WINDOWS:
+            hwnd = stack.pop()
+            visited += 1
+            text = _text(user32, hwnd)
+            if text:
+                found.append((text, window_rect(hwnd),
+                              bool(user32.IsWindowVisible(
+                                  ctypes.c_void_p(hwnd)))))
+            stack.extend(_children(user32, hwnd))
+    except Exception:
+        pass
+    return found

@@ -138,3 +138,18 @@ def apply_rename(doc, target_id, changes):
             t.RollBack()
         raise
     return failures
+
+
+def project_browser_title(uiapp):
+    """The Project Browser's title as Revit shows it (in Revit's own
+    language), or u"Project Browser" if the API won't say."""
+    try:
+        from Autodesk.Revit.UI import DockablePanes
+        pane = uiapp.GetDockablePane(
+            DockablePanes.BuiltInDockablePanes.ProjectBrowser)
+        title = pane.GetTitle()
+        if title:
+            return title
+    except Exception:
+        pass
+    return u"Project Browser"

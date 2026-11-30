@@ -2,7 +2,7 @@
 
 Rename a duplicate the moment you make it. While NoMoreCopy1 is on, duplicating one view or sheet pops up a small rename box: type the name, press Enter, keep working. "Level 1 Copy 1" never makes it into the model.
 
-Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 1.1.2.
+Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 1.2.0.
 
 ## Install
 
@@ -14,7 +14,7 @@ After pulling an update, click pyRevit → **Reload**.
 
 1. **Turn it on or off** with the NoMoreCopy1 button. The icon shows the state (twin sheets; a slash through them means off). The state is remembered between Revit sessions. It starts on.
 2. **Duplicate one view or sheet** as usual: right-click in the Project Browser, or View → Duplicate View. All duplicate types work: Duplicate, With Detailing, As Dependent, and the sheet duplicate options.
-3. **The rename box appears** once Revit has made the copy, right at the mouse pointer: where you right-clicked Duplicate (or, for a sheet, by the OK of Revit's Duplicate Sheet box), so your eyes are already on it. It stays on that monitor and flips left or up near an edge. If you started the duplicate from the keyboard, it opens centred on Revit instead.
+3. **The rename box appears** once Revit has made the copy, centred on the Project Browser, the same way Revit's own Sheet Title and Rename boxes open. It follows the panel wherever it is: docked, floating, resized or on another monitor, and stays inside that monitor. It opens there however you started the duplicate (right-click, ribbon or shortcut). If the Project Browser is closed, it opens centred on Revit.
    - **View, legend or schedule:** one **Name** box, filled with Revit's name and selected, so typing replaces it.
    - **Sheet:** **Number** and **Name**, both filled in. The cursor starts in Name.
 4. **Enter** renames. **Esc** (or **Keep name**) keeps the copy with Revit's name. The copy itself is never undone.
@@ -47,7 +47,7 @@ Rename stays greyed out, and a line under the box says why, while:
 - **Undo.** The rename is its own step, "NoMoreCopy1: rename". Ctrl+Z undoes the rename first, then the duplicate.
 - **Cost.** One handler, loaded once. Turning the toggle off unsubscribes it completely.
 - **Errors** are logged and never block the duplicate. If Revit refuses a name, a message lists it and the rest of the rename is kept.
-- **Seeing what it sees.** NoMoreCopy1 keeps its own log at `%APPDATA%\pyRevit\NoMoreCopy1.log`, with no debug mode needed. The listener runs inside Revit's events, so its messages never reach a pyRevit output window. Each startup writes the version and which commands were bound. Each duplicate writes the command start, the change, the target, where the pointer was, and where the box was placed. Past 256 KB the file is renamed `NoMoreCopy1.old.log` and a new one starts.
+- **Seeing what it sees.** NoMoreCopy1 keeps its own log at `%APPDATA%\pyRevit\NoMoreCopy1.log`, with no debug mode needed. The listener runs inside Revit's events, so its messages never reach a pyRevit output window. Each startup writes the version and which commands were bound. Each duplicate writes the command start, the change, the target, where it found the Project Browser, and where the box was placed. Past 256 KB the file is renamed `NoMoreCopy1.old.log` and a new one starts.
 
 ## Where things are kept
 
@@ -58,7 +58,7 @@ Rename stays greyed out, and a line under the box says why, while:
 ## If something goes wrong
 
 - **No box after a duplicate:** check the button shows on. Duplicate again and open the log: it shows whether the command and the change were seen, and what was added.
-- **The box opens far from the pointer:** duplicate again and look at the newest lines in the log. `anchor=(x, y) keyboard=... armed=...` says where the pointer was as the duplicate landed, and whether a held key made the box centre. `place anchor=... size=... work=... -> (x, y) moved=... now=...` says which monitor area it used and where the box ended up.
+- **The box isn't centred on the Project Browser:** duplicate again and look at the newest lines in the log. `Project Browser '...' at (left, top, right, bottom); Revit window (...)` says which title it looked for and where it found the panel (`None` means not found, so it centred on Revit). `place owner=... size=... work=... -> (x, y) moved=... now=...` says what it centred on, which monitor area it used and where the box ended up.
 - **The box appears twice after a pyRevit Reload:** it shouldn't (Reload stops the old listener). Restart Revit and report it.
 - **Other errors:** pyRevit → Settings → Logging.
 
@@ -70,7 +70,7 @@ Rename stays greyed out, and a line under the box says why, while:
   - `detect.py`: is a change a duplicate, and what to rename. Pure Python, tested.
   - `names.py`: the rename form: suggested names, suffix, checks. Pure Python, tested. Uses `flylow_rename` for the character checks and " Copy 1" stripping.
   - `placement.py`: where the box opens. Pure Python, tested.
-  - `screen.py`: pointer position, held keys, monitor working area and DPI from Win32.
+  - `screen.py`: Revit's windows (to find the Project Browser), window rects and the monitor working area from Win32.
   - `listener.py`: command bindings, DocumentChanged, the ExternalEvent.
   - `revit.py`: reads names, writes the rename.
   - `dialog.py`, `rename_dialog.xaml`: the box.
@@ -80,7 +80,7 @@ Rename stays greyed out, and a line under the box says why, while:
 
 ## Not yet tested in Revit
 
-- Opening at the pointer: on two monitors with different scaling, near the taskbar, and after a keyboard shortcut (should centre). A shortcut is detected by a key still being held as the command starts, which is best effort: a very quick key tap may read as a mouse start and open the box at wherever the pointer is.
+- Centring on the Project Browser: docked, floating, on another monitor, tabbed behind Properties (hidden, so the box should centre on Revit), and closed. How it works: Revit's API says what the panel is called but not where it is, so NoMoreCopy1 walks Revit's windows for one with that title and takes the largest visible match. Revit's own boxes appear to centre on the panel because they're opened with it as their owner; that's inferred, not documented.
 
 - Which `PostableCommand` duplicate members exist in Revit 2025 and bind (the log says at startup). Anything unbound relies on the "Duplicate" name fallback.
 - Transaction names and added elements for each duplicate type, including the sheet options.
