@@ -1,8 +1,9 @@
-title: Reload
+title: "Update &\nReload"
 tooltip: >-
-  Reload pyRevit, the same as pyRevit > Reload: picks up tool updates,
-  new buttons and icon changes without restarting Revit. Reloads every
-  pyRevit extension, not only FlyLowBeTools. Close Valet Lite and
-  Schedule Master first; it waits until they're closed.
+  Pulls the latest FlyLowBeTools from GitHub into this install folder,
+  then reloads pyRevit so the new code is live, without restarting Revit.
+  Never overwrites files edited by hand; if it can't update it says why
+  and just reloads. Shift+click to reload without updating. Reloads every
+  pyRevit extension. Close Valet Lite and Schedule Master first.
 author: Aaron McCauley
 context: zero-doc

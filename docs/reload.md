@@ -1,14 +1,33 @@
-# Reload
+# Update & Reload
 
-Reload pyRevit without leaving the FlyLowBeTools tab. It's the first button on the tab, on the **FlyLow** panel, in `FlyLowBeTools.tab/FlyLow.panel/Reload.pushbutton`.
+Get the latest FlyLowBeTools from GitHub and make it live, without leaving Revit. It's the first button on the tab, on the **FlyLow** panel, in `FlyLowBeTools.tab/FlyLow.panel/Reload.pushbutton`.
 
-Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 1.0.0.
+Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 1.1.0.
 
 ## Use
 
-Click **Reload** after pulling a FlyLowBeTools update, or whenever a tool, button or icon has changed. It works with no model open.
+Click **Update & Reload**. It works with no model open.
 
-It runs pyRevit's own reload, exactly like pyRevit → **Reload**, so:
+1. **Update.** It pulls the latest `main` from GitHub into the folder FlyLowBeTools is installed in, wherever that is (an `O:` drive folder is fine). This is the same thing `pyrevit extensions update FlyLowBeTools` does, using pyRevit's own Git engine, so no Git install or sign-in is needed.
+2. **Note.** It tells you what happened:
+   - **Updated** from one version to the next, with the list of what's new.
+   - **Nothing new:** no note, it just reloads.
+   - **Couldn't update** (no network, or the cases below): says why, then reloads anyway.
+3. **Reload.** It runs pyRevit's own reload, exactly like pyRevit → **Reload**.
+
+**Shift+click** reloads without checking GitHub.
+
+pyRevit's Reload never pulls from GitHub; it only rereads the files already in the install folder. pyRevit's own Update button didn't pick up an install in a custom folder, which is why this button does the pull itself.
+
+### When it won't update
+
+It only ever moves the install folder forward to GitHub's version. It leaves the folder alone, says so, and just reloads when:
+
+- **Files in the install folder were edited by hand.** Updating would overwrite them. Put them back (or copy your edits somewhere safe and discard them) and click again.
+- **The folder has commits of its own** that aren't on GitHub (someone committed in the install folder). Updating would need a merge.
+- **It wasn't installed with Git** (for example, copied from a ZIP). Reinstall with `pyrevit extend ui` (see the README).
+
+### About the reload
 
 - **Every pyRevit extension reloads**, not only FlyLowBeTools. The ribbon flickers while the tabs are rebuilt.
 - **Memory grows a little with each reload**, because Revit can't unload old Python code. That's fine a few times a session; restart Revit if it starts to feel slow.
@@ -16,14 +35,23 @@ It runs pyRevit's own reload, exactly like pyRevit → **Reload**, so:
 
 ## Open windows
 
-A reload clears the code behind any FlyLowBeTools window that stays open, so the window would stop responding, and Schedule Master would lose unsaved edits. If **Valet Lite** or **Schedule Master** is open, Reload says so and does nothing. Close them (save Schedule Master's edits first) and click Reload again.
+A reload clears the code behind any FlyLowBeTools window that stays open, so the window would stop responding, and Schedule Master would lose unsaved edits. If **Valet Lite** or **Schedule Master** is open, the button says so and does nothing (no update either). Close them (save Schedule Master's edits first) and click again.
 
 pyRevit's own Reload button doesn't make this check, so prefer this one while those windows are open.
 
 ## Development
 
 - Button: `FlyLowBeTools.tab/FlyLow.panel/Reload.pushbutton/script.py`.
-- Open-window check: `lib/flylow_session/`. A tool with a modeless window that should block a reload puts the window in an AppDomain slot while it's open, clears the slot when it closes, and adds the slot to `flylow_session.WINDOWS`. Valet Lite uses `ValetLite.MainWindow`; Schedule Master uses `FlyLowBeTools.ScheduleMaster.MainWindow`.
+- Update rules (pure Python, tested): `lib/flylow_session/update.py`. `decide()` turns the Git facts into update / up to date / skip.
+- Git work (IronPython): `lib/flylow_session/gitsync.py`. Finds the repo with `Repository.Discover` from the button's folder, fetches with `pyrevit.coreutils.git.git_fetch`, compares with `CalculateHistoryDivergence`, checks for edited tracked files with `RetrieveStatus` (untracked files ignored), and fast-forwards with a hard reset to the tracking branch only when `decide()` says it's safe. pyRevit's `git_pull` isn't used, because its merge behaviour isn't documented.
+- Debug lines (pyRevit → Settings → Logging → debug) show `Update: <folder> ahead=… behind=… dirty=…`.
+- Open-window check: `lib/flylow_session/__init__.py`. A tool with a modeless window that should block a reload puts the window in an AppDomain slot while it's open, clears the slot when it closes, and adds the slot to `flylow_session.WINDOWS`. Valet Lite uses `ValetLite.MainWindow`; Schedule Master uses `FlyLowBeTools.ScheduleMaster.MainWindow`.
 - Panel order: `FlyLowBeTools.tab/bundle.yaml` lists the panels left to right. Add every new panel there (a test checks it).
 - Icon: `python3 dev/make_reload_icon.py` redraws `icon.png` and `icon.dark.png`.
 - Tests: `tests/reload/`.
+
+## Not yet tested in Revit
+
+- The fetch and fast-forward on a real install (Aaron's `O:` folder), and the three notes.
+- Shift+click reloading without updating.
+- That pyRevit's `git_fetch` needs no credentials for the public repo (it should: the command-line update works).
