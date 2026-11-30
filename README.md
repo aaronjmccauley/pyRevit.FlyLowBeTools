@@ -4,8 +4,9 @@ In-house pyRevit tools for Revit 2025 (pyRevit 6.4, IronPython 2.7), packaged as
 
 | Tool | Panel | What it does | Docs |
 | --- | --- | --- | --- |
+| Reload (v1.0.0) | FlyLow | Reload pyRevit from the FlyLowBeTools tab, once Valet Lite and Schedule Master are closed | [docs/reload.md](docs/reload.md) |
 | Valet Lite (v2.2.0) | Library | Family browser: search office libraries with thumbnails, load only the types you need, place them or drag them into a view | [docs/valet-lite.md](docs/valet-lite.md) |
-| Schedule Master (v2.0.0) | Schedules | Edit a schedule in an Excel-style grid (paste, fill down, delete rows, undo) and save as one reviewed Revit undo step, safely in workshared models | [docs/schedule-master.md](docs/schedule-master.md) |
+| Schedule Master (v2.0.1) | Schedules | Edit a schedule in an Excel-style grid (paste, fill down, delete rows, undo) and save as one reviewed Revit undo step, safely in workshared models | [docs/schedule-master.md](docs/schedule-master.md) |
 | Rename&Dup (v1.1.0) | Views | Duplicate and rename views, sheets, legends and schedules in one window: prefix, suffix, find and replace, or a full rename with tokens and a counter, with a live clash-checked preview | [docs/rename-dup.md](docs/rename-dup.md) |
 | NoMoreCopy1 (v1.2.0) | Views | Toggle: duplicate one view or sheet and a rename box pops up (a sheet's views too), so "Copy 1" names never stick | [docs/no-more-copy1.md](docs/no-more-copy1.md) |
 
@@ -20,10 +21,10 @@ The repo root is the pyRevit extension, so pyRevit can install it straight from 
    ```
 
    pyRevit clones the repo into its extensions folder as `FlyLowBeTools.extension` (add `--dest="<folder>"` to put it somewhere else).
-2. Click pyRevit → **Reload** (or restart Revit). A **FlyLowBeTools** tab appears.
+2. Click pyRevit → **Reload** (or restart Revit). A **FlyLowBeTools** tab appears. From then on, the **Reload** button at the left of the FlyLowBeTools tab does the same.
 3. **Update at startup:** pyRevit → Settings → Core Settings, turn on **Check for updates at startup** and **Automatically update**, then **Save Settings and Reload**. From the command line: `pyrevit configs checkupdates enable` and `pyrevit configs autoupdate enable`.
 
-To update by hand: pyRevit → **Update**, or `pyrevit extensions update FlyLowBeTools`. The repo is public so these updates need no GitHub sign-in. (While it was private, pyRevit used a token only for the first clone and didn't keep it, so every update failed with "remote authentication required". Keep it public, or updates need `--token` each time.) Reload afterwards: Valet Lite and Schedule Master keep their code in memory while their windows are open.
+To update by hand: pyRevit → **Update**, or `pyrevit extensions update FlyLowBeTools`. The repo is public so these updates need no GitHub sign-in. (While it was private, pyRevit used a token only for the first clone and didn't keep it, so every update failed with "remote authentication required". Keep it public, or updates need `--token` each time.) Reload afterwards with **FlyLow → Reload**, after closing Valet Lite and Schedule Master: they keep their code in memory while their windows are open.
 
 ## Layout
 
@@ -31,6 +32,8 @@ To update by hand: pyRevit → **Update**, or `pyrevit extensions update FlyLowB
                                   the repo root is the extension; pyRevit loads only
                                   FlyLowBeTools.tab/, lib/ and startup.py
 FlyLowBeTools.tab/
+  bundle.yaml                     panel order, left to right (list new panels here)
+  FlyLow.panel/Reload.pushbutton/
   Library.panel/ValetLite.pushbutton/
   Schedules.panel/Schedule Master.pushbutton/
   Views.panel/RenameDup.pushbutton/
@@ -39,6 +42,7 @@ startup.py                        runs when pyRevit loads (starts NoMoreCopy1's 
 lib/flylow_ui/                    shared UI palette and WPF theme, importable by every tool
 lib/flylow_rename/                shared rename engine (rules, tokens, sheet numbers)
 lib/flylow_nomorecopy/            NoMoreCopy1: duplicate detection, rename form, listener
+lib/flylow_session/               Reload: checks no FlyLowBeTools window is open first
 docs/                             one page per tool
   handoffs/                       dated coding-session handoffs (YYYY.MM.DD Handoff - <Topic>.md)
   ui-standards.md                 house look: colours, magenta icons, tagline
@@ -46,7 +50,7 @@ tests/<tool>/                     pytest suites for pure-Python code
 dev/                              developer scripts (icon generator)
 ```
 
-Add a new tool as a pushbutton folder under a panel, with its docs in `docs/` and any tests in `tests/<tool>/`. New tools follow [docs/ui-standards.md](docs/ui-standards.md).
+Add a new tool as a pushbutton folder under a panel (a new panel also goes in `FlyLowBeTools.tab/bundle.yaml`), with its docs in `docs/` and any tests in `tests/<tool>/`. New tools follow [docs/ui-standards.md](docs/ui-standards.md).
 
 ## Development
 

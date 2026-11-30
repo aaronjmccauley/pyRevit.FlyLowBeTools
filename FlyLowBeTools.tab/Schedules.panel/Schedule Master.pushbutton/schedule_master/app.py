@@ -3,16 +3,27 @@
 from Autodesk.Revit.DB import ViewSchedule
 
 from pyrevit import forms
+from System import AppDomain
 
+from flylow_session import SCHEDULE_MASTER_SLOT
 from schedule_master.revit_common import eid_value
 from schedule_master.revit_reader import is_eligible
 
 _window = None
 
 
+def _publish(window):
+    """Let FlyLow > Reload see the open window (it waits for it to close)."""
+    try:
+        AppDomain.CurrentDomain.SetData(SCHEDULE_MASTER_SLOT, window)
+    except Exception:
+        pass
+
+
 def _forget():
     global _window
     _window = None
+    _publish(None)
 
 
 def _start_schedule(uidoc):
@@ -55,4 +66,5 @@ def launch(uiapp):
 
     from schedule_master.ui.main_window import MainWindow
     _window = MainWindow(uiapp, doc, _start_schedule(uidoc), on_gone=_forget)
+    _publish(_window)
     _window.show()
