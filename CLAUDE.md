@@ -17,6 +17,7 @@ When work touches an existing tool that doesn't meet these rules yet, bring it i
 
 ## Workflow
 
+- **Verify before designing.** Before proposing a tool design, read [docs/capabilities/](docs/capabilities/README.md) for every program involved, look up anything missing in official docs and add it there with a source. Mark each capability claim in a proposal as Verified (with link), Inferred or Untested. Never present general knowledge as fact.
 - New tool = pushbutton folder under a panel, a page in `docs/`, tests in `tests/<tool>/`.
 - Shared code goes in `lib/` (on every bundle's path). Give packages a unique prefix (`flylow_`) so they never clash with pyRevit's own libraries.
 - Work on a branch, open a pull request, merge to `main`.
