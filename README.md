@@ -20,11 +20,10 @@ The repo root is the pyRevit extension, so pyRevit can install it straight from 
    ```
 
    pyRevit clones the repo into its extensions folder as `FlyLowBeTools.extension` (add `--dest="<folder>"` to put it somewhere else).
-2. **Private repo:** add `--username=<your GitHub user> --password=<token>`. Use a GitHub [fine-grained personal access token](https://github.com/settings/personal-access-tokens) with read-only **Contents** access to this repo only. pyRevit may save the token with the extension's settings so it can pull updates, so don't use a broader token.
-3. Click pyRevit → **Reload** (or restart Revit). A **FlyLowBeTools** tab appears.
-4. **Update at startup:** pyRevit → Settings → Core Settings, turn on **Check for updates at startup** and **Automatically update**, then **Save Settings and Reload**. From the command line: `pyrevit configs checkupdates enable` and `pyrevit configs autoupdate enable`.
+2. Click pyRevit → **Reload** (or restart Revit). A **FlyLowBeTools** tab appears.
+3. **Update at startup:** pyRevit → Settings → Core Settings, turn on **Check for updates at startup** and **Automatically update**, then **Save Settings and Reload**. From the command line: `pyrevit configs checkupdates enable` and `pyrevit configs autoupdate enable`.
 
-To update by hand: pyRevit → **Update**, or `pyrevit extensions update FlyLowBeTools`. Reload afterwards: Valet Lite and Schedule Master keep their code in memory while their windows are open.
+To update by hand: pyRevit → **Update**, or `pyrevit extensions update FlyLowBeTools`. The repo is public so these updates need no GitHub sign-in. (While it was private, pyRevit used a token only for the first clone and didn't keep it, so every update failed with "remote authentication required". Keep it public, or updates need `--token` each time.) Reload afterwards: Valet Lite and Schedule Master keep their code in memory while their windows are open.
 
 ## Layout
 
