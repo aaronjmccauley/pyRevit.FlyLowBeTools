@@ -4,7 +4,7 @@ Duplicate and rename Project Browser items in one window. Tick the views, sheets
 
 The usual job takes three steps: select items in the Project Browser, open Rename&Dup, type a suffix, then click Duplicate. The window remembers your last settings, so a repeat job is open and click.
 
-Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 1.2.0.
+Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 1.2.1.
 
 ## Install
 
