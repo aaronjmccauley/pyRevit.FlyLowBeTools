@@ -11,7 +11,8 @@ import json
 
 from flylow_rename import plan, rules as R, sheetnum
 
-RULE_SETS = ("views", "sheet_number", "sheet_name", "sheet_views")
+RULE_SETS = ("views", "sheet_number", "sheet_name", "sheet_views",
+             "groups", "group_parts")
 
 
 def defaults():
@@ -23,6 +24,9 @@ def defaults():
         "sheet_detailing": True,
         "sheet_views": "none",          # plan.SHEET_VIEW_OPTIONS
         "sheet_views_same": True,
+        "group_parts_same": True,       # attached/nested follow the group
+        "group_swap": False,            # swap selected placed groups
+        "group_nested": False,          # copy nested group types too
         "number_mode": "letter",        # sheetnum.MODES
         "counter": dict(R.DEFAULT_COUNTER),
         "rules": dict((name, dict(R.DEFAULT_RULES)) for name in RULE_SETS),
@@ -78,6 +82,9 @@ def clean(saved):
                                   plan.SHEET_VIEW_OPTIONS,
                                   result["sheet_views"])
     result["sheet_views_same"] = bool(saved.get("sheet_views_same", True))
+    result["group_parts_same"] = bool(saved.get("group_parts_same", True))
+    result["group_swap"] = bool(saved.get("group_swap", False))
+    result["group_nested"] = bool(saved.get("group_nested", False))
     result["number_mode"] = _pick(saved.get("number_mode"), sheetnum.MODES,
                                   result["number_mode"])
     counter = saved.get("counter") if isinstance(saved.get("counter"),

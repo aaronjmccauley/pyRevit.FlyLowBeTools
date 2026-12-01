@@ -5,6 +5,7 @@ What each program we build tools around is **documented** to do, written down on
 | Program | File |
 | --- | --- |
 | Revit materials (appearance assets, and what the API can set) | [revit-materials.md](revit-materials.md) |
+| Revit groups (model, detail and attached detail groups) | [revit-groups.md](revit-groups.md) |
 | Enscape (for Revit and for Rhino) | [enscape.md](enscape.md) |
 | Rhino (PBR materials, scripting, rendering) | [rhino.md](rhino.md) |
 | pyRevit (bundles, engines, install, helpers) | [pyrevit.md](pyrevit.md) |

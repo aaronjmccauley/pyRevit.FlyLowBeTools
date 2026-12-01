@@ -39,7 +39,8 @@ CASES = ("keep", "upper", "title", "lower")
 
 # Tokens every item can answer. Item-specific ones ({level} etc.) may come
 # back empty, which is reported rather than silently left blank.
-KNOWN_TOKENS = ("name", "#", "level", "number", "sheetname", "template")
+KNOWN_TOKENS = ("name", "#", "level", "number", "sheetname", "template",
+                "group")
 PARAM_PREFIX = "param:"
 
 TOKEN_RE = re.compile(r"\{([^{}]*)\}")
