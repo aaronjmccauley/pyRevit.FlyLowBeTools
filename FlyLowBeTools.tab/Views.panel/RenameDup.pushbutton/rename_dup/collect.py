@@ -1,16 +1,20 @@
 # -*- coding: utf-8 -*-
 """Read the model: which items can be duplicated or renamed. IronPython only.
 
-Turns views, sheets and group types into the plain item dicts that flylow_rename.plan
-works on (see its module docstring). Expensive details (placed views,
+Turns views, sheets and group types into the plain item dicts that
+flylow_rename.plan works on (see its module docstring). Expensive details (placed views,
 parameter values, owners) are read only for the items the user ticks, and
 cached.
 """
+import traceback
+
 from Autodesk.Revit.DB import (
-    BuiltInCategory, BuiltInParameter, CheckoutStatus, ElementId,
-    FilteredElementCollector, Group, GroupType, View, ViewDuplicateOption, ViewSchedule, ViewSheet, ViewType, Viewport,
-    WorksharingUtils,
+    BuiltInCategory, BuiltInParameter, CheckoutStatus, Element, ElementId,
+    FilteredElementCollector, Group, GroupType, View, ViewDuplicateOption,
+    ViewSchedule, ViewSheet, ViewType, Viewport, WorksharingUtils,
 )
+
+from pyrevit import script
 
 from flylow_rename import plan
 
@@ -36,7 +40,8 @@ GROUP_NAME_KEYS = {"model_group": "ModelGroup", "nested_group": "ModelGroup",
                    "detail_group": "DetailGroup",
                    "attached_group": "AttachedDetailGroup"}
 
-# Group type category -> kind.
+# Group type category -> kind. Group types are collected one category at a
+# time, so no element's Category property needs reading.
 _GROUP_CATEGORIES = (
     (BuiltInCategory.OST_IOSModelGroups, "model_group"),
     (BuiltInCategory.OST_IOSDetailGroups, "detail_group"),
@@ -100,16 +105,15 @@ def _kind(view):
     return "view"
 
 
-def _group_kind(group_type):
-    """'model_group' | 'detail_group' | 'attached_group', or None."""
-    category = group_type.Category
-    if category is None:
-        return None
-    value = eid_value(category.Id)
-    for built_in, kind in _GROUP_CATEGORIES:
-        if value == int(built_in):
-            return kind
-    return None
+def name_of(element):
+    """An element's name. IronPython can't read .Name on element types
+    (GroupType and others raise AttributeError), so go through Element."""
+    return Element.Name.__get__(element)
+
+
+def set_name(element, name):
+    """Set an element's name; see name_of."""
+    Element.Name.__set__(element, name)
 
 
 def _group(view, kind):
@@ -136,8 +140,11 @@ class Collector(object):
         self.top_ids = set()         # ids listed in the Items list
         for view in FilteredElementCollector(doc).OfClass(View):
             self._add(view)
-        for group_type in FilteredElementCollector(doc).OfClass(GroupType):
-            self._add_group(group_type)
+        for built_in, kind in _GROUP_CATEGORIES:
+            collector = (FilteredElementCollector(doc).OfClass(GroupType)
+                         .OfCategory(built_in))
+            for group_type in collector:
+                self._add_group(group_type, kind)
         self.items.sort(key=lambda i: (i["sort"], i["display"].lower()))
 
     # ----- reading ----------------------------------------------------------
@@ -165,20 +172,18 @@ class Collector(object):
         self.by_id[item["id"]] = item
         self.top_ids.add(item["id"])
 
-    def _add_group(self, group_type):
+    def _add_group(self, group_type, kind):
         try:
-            kind = _group_kind(group_type)
-            name = group_type.Name
+            name = name_of(group_type)
         except Exception:
-            return
-        if kind is None:
+            script.get_logger().debug(traceback.format_exc())
             return
         self._names.setdefault(GROUP_NAME_KEYS[kind], set()).add(name)
         if kind != "attached_group":   # those show under their model group
             self._list(self._group_item(group_type, kind))
 
     def _group_item(self, group_type, kind):
-        name = group_type.Name
+        name = name_of(group_type)
         try:
             can_copy = bool(group_type.CanBeCopied)
         except Exception:

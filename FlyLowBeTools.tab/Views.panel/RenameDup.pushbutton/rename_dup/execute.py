@@ -18,7 +18,9 @@ from System.Collections.Generic import List
 
 from flylow_rename import plan
 from rename_dup import APP_NAME
-from rename_dup.collect import VIEW_OPTION_ENUMS, eid_value, make_eid
+from rename_dup.collect import (
+    VIEW_OPTION_ENUMS, eid_value, make_eid, name_of, set_name,
+)
 
 # (sheet detailing, placed views option) -> SheetDuplicateOption member name
 _SHEET_OPTIONS = {
@@ -279,7 +281,7 @@ def _rename_attached(doc, new, before, attached_rows, row, result):
         old = child["old"].lower()
         match = None
         for candidate in left:
-            if candidate.Name.lower().startswith(old):
+            if name_of(candidate).lower().startswith(old):
                 match = candidate
                 break
         if match is None:
@@ -300,12 +302,12 @@ def _rename_part(element, child, result):
     if child["status"] != "ok":
         return
     try:
-        element.Name = child["new_name"]
+        set_name(element, child["new_name"])
         result.parts_renamed += 1
     except Exception as err:
         result.failures.append((child["old"], u"Copied, but not renamed "
                                 u"({0}); it's called {1}".format(
-                                    _reason(err), element.Name)))
+                                    _reason(err), name_of(element))))
 
 
 def _rebuild_with_nested(doc, copy_type, row, nested_rows, result):
@@ -333,9 +335,9 @@ def _rebuild_with_nested(doc, copy_type, row, nested_rows, result):
     group = doc.Create.NewGroup(List[ElementId](members))
     rebuilt = group.GroupType
     _copy_type_params(copy_type, rebuilt)
-    name = copy_type.Name
+    name = name_of(copy_type)
     doc.Delete(copy_type.Id)
-    rebuilt.Name = name
+    set_name(rebuilt, name)
     origin = group.Location.Point
     doc.Delete(group.Id)     # the type should stay; only this instance goes
     if not rebuilt.IsValidObject:
@@ -404,7 +406,7 @@ def _set_names(element, row, name=None, number=None):
     if row["kind"] == "sheet":
         element.SheetNumber = number if number is not None \
             else row["new_number"]
-    element.Name = name if name is not None else row["new_name"]
+    set_name(element, name if name is not None else row["new_name"])
 
 
 def _rename_all(doc, collector, items, rows, result):
@@ -451,7 +453,7 @@ def _rename_all(doc, collector, items, rows, result):
                 _set_names(element, row, item["name"], item.get("number"))
             except Exception:
                 result.notes.append(u"{0} was left as {1}".format(
-                    row["old"], element.Name))
+                    row["old"], name_of(element)))
     if t.Commit() != TransactionStatus.Committed:
         result.renamed = 0
         result.failures.append((u"Rename", u"; ".join(quiet.errors)
