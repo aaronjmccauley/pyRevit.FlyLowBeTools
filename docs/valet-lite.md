@@ -2,7 +2,7 @@
 
 A pyRevit family browser. It shows your office family libraries as a thumbnail grid you can search, then loads only the types you pick: you can load them, load and place them, or drag them straight into a view.
 
-Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 2.4.1. It's a script plus two small helper modules, with nothing to install.
+Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 2.4.2. It's a script plus two small helper modules, with nothing to install.
 
 ## Install
 
@@ -22,7 +22,7 @@ Then click pyRevit → **Reload**.
   - **Just start typing** while Valet Lite is the active window: the keys go to the search box from anywhere in the window (the tile grid, the types list, a dropdown). Typing inside another text box stays there.
   - **Esc** clears the search, wherever the focus is.
   - **Enter** runs Load + Place on the selected family.
-  - **/** switches between your libraries and **This model** (below), keeping what you've typed.
+  - **/** switches between your libraries and **This model** (below), keeping what you've typed. You can pick another key in Settings.
   - The bottom-left of the status bar shows the keys for the current mode; hover the **?** beside it for the full list.
 - The **category** and **library** dropdowns narrow the grid. The category list only shows categories that exist in the chosen library.
 - **Click a tile** to see its types on the right. Pick one or several with Ctrl/Shift.
@@ -61,9 +61,11 @@ Separate entries with commas; case doesn't matter. Folders a rule skips show gre
 
 **Theme.** In Settings, choose Match Revit (the default), Match Windows, Light or Dark.
 
+**This model key.** In Settings, click the **This model key** box and press the key you want instead of `/`. Any symbol works (for example `\`, `` ` `` or `;`); letters, numbers and space aren't allowed because you need them to search. **Reset** puts `/` back. The hint line, the "?" list and the toggle's tooltip show the key you chose.
+
 ## Where things are kept
 
-- **Library folders, skipped folders and rules, theme, thumbnail size and window position:** pyRevit's config, under `ValetLite`.
+- **Library folders, skipped folders and rules, theme, This model key, thumbnail size and window position:** pyRevit's config, under `ValetLite`.
 - **Indexes and cached thumbnails:** `%APPDATA%\ValetLite`. There is one index per library. Pictures for **This model** are cached there too (`thumbs\model_*.png`) and re-made once per Revit session.
 - Revit backup files such as `Door.0003.rfa` are skipped.
 

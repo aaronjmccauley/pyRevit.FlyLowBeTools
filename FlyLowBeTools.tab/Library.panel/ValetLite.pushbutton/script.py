@@ -18,7 +18,7 @@ Nothing is installed. Per-library indexes and thumbnails are cached in
 %APPDATA%\\ValetLite.
 """
 __title__ = "Valet\nLite"
-VERSION = "2.4.1"
+VERSION = "2.4.2"
 __persistentengine__ = True   # the window stays open, so the engine must stay alive
 
 import os
@@ -980,6 +980,16 @@ _BRUSHES = {}   # palette name -> {key: brush}
 CURRENT = {"palette": "light"}
 
 
+def get_mode_key():
+    """The key that switches to "This model" ("/" unless changed in Settings)."""
+    return vm.clean_mode_key(cfg.get_option("model_key", "") or "")
+
+
+def set_mode_key(key):
+    cfg.model_key = key
+    save_cfg()
+
+
 def get_theme():
     t = cfg.get_option("theme", "") or "Match Revit"
     return t if t in THEMES else "Match Revit"
@@ -1405,13 +1415,13 @@ MAIN_XAML = """
       <ComboBox x:Name="cat_cb" DockPanel.Dock="Right" Width="200" Margin="6,0,0,0" SelectionChanged="filter_changed"/>
       <ToggleButton x:Name="model_tg" DockPanel.Dock="Right" Content="This model" Width="90" Margin="6,0,0,0"
                     Style="{StaticResource ModeToggle}" Click="model_toggle_click"
-                    ToolTip="Browse the families already loaded in the active model instead of your libraries. Shortcut: / (keeps the search)."/>
+/>
       <TextBlock Text="Search:" VerticalAlignment="Center" Margin="0,0,6,0"/>
       <Grid>
         <TextBox x:Name="search_tb" TextChanged="search_changed" KeyDown="search_keydown"
                  VerticalContentAlignment="Center" Height="26"
                  ToolTip="Matches name, category, folder, OmniClass and type names. Esc clears; Enter loads and places."/>
-        <TextBlock x:Name="search_hint" Text="Type anywhere to search  ·  / for this model" Margin="6,0,0,0"
+        <TextBlock x:Name="search_hint" Margin="6,0,0,0"
                    VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource SubFg}"/>
       </Grid>
     </DockPanel>
@@ -1536,6 +1546,7 @@ class ValetWindow(forms.WPFWindow):
         self.scan_status = ""
         self.action_status = ""
         self.model_mode = False      # "This model": browse families loaded in the active model
+        self.mode_key = get_mode_key()
         self.model_items = []
         self.model_doc = u""
         self._model_thumbs = {}      # thumbnail path -> saved path ("" = no preview), this Revit session
@@ -1558,7 +1569,7 @@ class ValetWindow(forms.WPFWindow):
         self.PreviewTextInput += self._type_to_search
         self.PreviewKeyDown += self._window_keydown
         self.Activated += self._on_activated
-        self.keys_tb.ToolTip = vm.shortcut_list()
+        self.apply_mode_key()
         self._update_hint()
         self.restore_geometry()
         self.load_libraries()
@@ -1811,7 +1822,7 @@ class ValetWindow(forms.WPFWindow):
         text = args.Text
         if not text or ord(text[0]) < 32:   # Enter, Esc, Backspace, Tab...
             return
-        if vm.is_mode_key(text):
+        if vm.is_mode_key(text, self.mode_key):
             # "/" switches between the libraries and this model, from anywhere
             # (search box included). It's never typed, so the search stays.
             self.set_model_mode(not self.model_mode)
@@ -1983,9 +1994,7 @@ class ValetWindow(forms.WPFWindow):
         self.reveal_btn.Content = u"Select placed" if on else u"Show in folder"
         self.reveal_btn.ToolTip = (u"Select every placed instance of the picked types (all types if none are picked)"
                                    if on else u"Open the family's folder in Explorer")
-        self.search_hint.Text = (u"Searching this model  ·  / to go back" if on
-                                 else u"Type anywhere to search  ·  / for this model")
-        self._update_hint()
+        self._update_mode_texts()
         if on:
             # the last list read stays up until Revit answers (it can't while
             # a group is being edited)
@@ -1998,7 +2007,23 @@ class ValetWindow(forms.WPFWindow):
             ctx = "library"
         else:
             ctx = "model_search" if self.search_tb.Text else "model"
-        self.hint_tb.Text = vm.hint(ctx)
+        self.hint_tb.Text = vm.hint(ctx, self.mode_key)
+
+    def apply_mode_key(self):
+        """Read the mode key from settings and show it everywhere it's named
+        (called at start and when Settings changes it)."""
+        self.mode_key = get_mode_key()
+        self.keys_tb.ToolTip = vm.shortcut_list(self.mode_key)
+        self.model_tg.ToolTip = (u"Browse the families already loaded in the active model instead of "
+                                 u"your libraries. Shortcut: {} (keeps the search; change it in Settings)."
+                                 .format(self.mode_key))
+        self._update_mode_texts()
+
+    def _update_mode_texts(self):
+        k = self.mode_key
+        self.search_hint.Text = (u"Searching this model  ·  {} to go back".format(k) if self.model_mode
+                                 else u"Type anywhere to search  ·  {} for this model".format(k))
+        self._update_hint()
 
     def _on_activated(self, sender, args):
         # coming back from Revit: the model may have changed (placed, loaded,
@@ -2259,6 +2284,13 @@ SETTINGS_XAML = """
       <TextBlock Text="Theme:" VerticalAlignment="Center" Margin="0,0,6,0"/>
       <ComboBox x:Name="theme_cb" Width="160" SelectionChanged="theme_changed"/>
       <TextBlock x:Name="theme_tb" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource SubFg}"/>
+      <TextBlock Text="This model key:" VerticalAlignment="Center" Margin="24,0,6,0"/>
+      <TextBox x:Name="key_tb" Width="34" Height="24" TextAlignment="Center" VerticalContentAlignment="Center"
+               PreviewTextInput="key_typed" PreviewKeyDown="key_keydown"
+               ToolTip="Click here and press the key that switches between your libraries and This model. Any symbol works (not letters, numbers or space)."/>
+      <Button Content="Reset" Width="60" Margin="6,0,0,0" Click="key_reset"
+              ToolTip="Back to the default key, /"/>
+      <TextBlock/>
     </DockPanel>
     <TextBlock x:Name="status_tb" DockPanel.Dock="Bottom" Foreground="{DynamicResource SubFg}" Margin="0,6,0,0" TextWrapping="Wrap"/>
     <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
@@ -2327,6 +2359,7 @@ class SettingsWindow(forms.WPFWindow):
         self.theme_cb.SelectedItem = get_theme()
         self.named_tb.Text = get_rule_text("skip_named")
         self.containing_tb.Text = get_rule_text("skip_containing")
+        self.key_tb.Text = get_mode_key()
         self._loading = False
         self._show_theme()
         self._refresh()
@@ -2351,6 +2384,32 @@ class SettingsWindow(forms.WPFWindow):
 
     def _refresh(self):
         self.libs_lb.ItemsSource = list(self.libs)
+
+    # This model key -------------------------------------------------------
+    def key_typed(self, sender, args):
+        args.Handled = True   # the box only ever shows the chosen key
+        self._set_key(args.Text)
+
+    def key_keydown(self, sender, args):
+        if args.Key in (Key.Back, Key.Delete):   # the key can be changed, not emptied
+            args.Handled = True
+
+    def key_reset(self, sender, args):
+        self._set_key(vm.MODE_KEY)
+
+    def _set_key(self, key):
+        problem = vm.check_mode_key(key)
+        if problem:
+            self.status_tb.Text = problem
+            return
+        set_mode_key(key)
+        self.key_tb.Text = key
+        self.status_tb.Text = u"This model key is now {}".format(key)
+        if self.main is not None:
+            try:
+                self.main.apply_mode_key()
+            except Exception:
+                pass
 
     # skipped folders ------------------------------------------------------
     def _filter(self):
