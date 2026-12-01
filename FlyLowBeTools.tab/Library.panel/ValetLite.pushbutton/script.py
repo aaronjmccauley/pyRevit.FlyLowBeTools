@@ -4,18 +4,21 @@ family libraries with thumbnails, then load only the types you need, place
 them, or drag them straight into a view.
 
 Click: open the browser (or bring it to the front if it is already open).
+"This model" (the toggle by the search box, or type "/" first): browse the
+families already loaded in the active model instead, and place them.
 Shift-click: settings (library folders, skipped folders, indexes, theme).
 
 The button's hover tooltip, author and version text live in bundle.yaml next
 to this file. When you bump VERSION below, bump it there too.
 
-pyRevit pushbutton script (IronPython 2.7, the pyRevit default) plus
-valet_folders.py, the pure-Python folder-skipping rules (unit-tested).
+pyRevit pushbutton script (IronPython 2.7, the pyRevit default) plus two
+pure-Python helpers, unit-tested: valet_folders.py (folder-skipping rules)
+and valet_model.py ("This model" mode: "/" prefix, type labels, key hints).
 Nothing is installed. Per-library indexes and thumbnails are cached in
 %APPDATA%\\ValetLite.
 """
 __title__ = "Valet\nLite"
-VERSION = "2.3.0"
+VERSION = "2.4.0"
 __persistentengine__ = True   # the window stays open, so the engine must stay alive
 
 import os
@@ -52,6 +55,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 from flylow_ui import palette as house  # noqa: E402  (extension lib/, on every bundle's path)
+import valet_model as vm  # noqa: E402
 from valet_folders import (  # noqa: E402
     FolderFilter, format_excluded, lib_key, norm_rel, parse_excluded,
     split_rules, walk,
@@ -638,10 +642,142 @@ def pick_symbol(doc, fam_name, type_names):
     return syms[0] if syms else None
 
 
+# ---------------------------------------------------------------------------
+# "This model" mode: families already loaded in the active model
+# (API facts and their sources: docs/capabilities/revit-families.md)
+# ---------------------------------------------------------------------------
+MODEL_THUMB_PX = 256
+
+
+def _category_name(fam):
+    try:
+        c = fam.FamilyCategory
+        return c.Name if c is not None else ""
+    except Exception:
+        return ""
+
+
+def model_type_counts(doc):
+    """{type id string: number of placed instances} for every family type."""
+    counts = {}
+    for inst in DB.FilteredElementCollector(doc).OfClass(DB.FamilyInstance):
+        try:
+            k = inst.GetTypeId().ToString()
+        except Exception:
+            continue
+        counts[k] = counts.get(k, 0) + 1
+    return counts
+
+
+def collect_model_records(doc):
+    """One record per loadable family in the model (in-place families can't
+    be placed again, so they're left out). Same shape as a library record,
+    plus "model" data: the family's UniqueId, its types in Revit's order with
+    their ids and placed counts, and the id of the type used for the tile."""
+    counts = model_type_counts(doc)
+    recs = []
+    for fam in DB.FilteredElementCollector(doc).OfClass(DB.Family):
+        try:
+            if fam.IsInPlace:
+                continue
+            types = []
+            for i in fam.GetFamilySymbolIds():
+                sym = doc.GetElement(i)
+                if sym is not None:
+                    types.append((symbol_name(sym), i.ToString(), sym.UniqueId))
+        except Exception:
+            continue
+        if not types:
+            continue
+        types.sort(key=lambda t: t[0].lower())
+        type_counts = dict((t[0], counts.get(t[1], 0)) for t in types)
+        recs.append({
+            "path": vm.model_path(fam.UniqueId), "name": elem_name(fam), "folder": "",
+            "mtime": 0, "category": _category_name(fam), "omniclass": "",
+            "types": [t[0] for t in types], "thumb": "",
+            "model": {"family_uid": fam.UniqueId, "doc": doc.Title,
+                      "type_uids": dict((t[0], t[2]) for t in types),
+                      "counts": type_counts, "thumb_uid": types[0][2]},
+        })
+    return recs
+
+
+def _drawing():
+    """System.Drawing (Size, ImageFormat), referenced on first use. On .NET 8
+    (Revit 2025) the types live in System.Drawing.Common."""
+    for name in ("System.Drawing.Common", "System.Drawing"):
+        try:
+            clr.AddReference(name)
+            break
+        except Exception:
+            pass
+    from System.Drawing import Size
+    from System.Drawing.Imaging import ImageFormat
+    return Size, ImageFormat
+
+
+def model_thumb_path(doc_title, type_uid):
+    return os.path.join(THUMB_DIR, "model_" + _md5(u"{}|{}".format(doc_title, type_uid)) + ".png")
+
+
+def write_model_thumb(doc, type_uid, path):
+    """Save Revit's preview image of one type as a PNG. Returns the path, or
+    "" when the type has no stored preview (GetPreviewImage returns null)."""
+    sym = doc.GetElement(type_uid)
+    if sym is None:
+        return ""
+    Size, ImageFormat = _drawing()
+    bmp = sym.GetPreviewImage(Size(MODEL_THUMB_PX, MODEL_THUMB_PX))
+    if bmp is None:
+        return ""
+    try:
+        ensure_dirs()
+        bmp.Save(path, ImageFormat.Png)
+    finally:
+        bmp.Dispose()
+    return path
+
+
+def model_symbol(doc, rec, type_names):
+    """The type to place: the first picked one, else the family's first."""
+    data = rec.get("model") or {}
+    uids = data.get("type_uids", {})
+    for name in list(type_names) + list(rec.get("types", [])):
+        uid = uids.get(name)
+        sym = doc.GetElement(uid) if uid else None
+        if sym is not None:
+            return sym
+    # the family may have been reloaded since the list was read: go by name
+    return pick_symbol(doc, rec["name"], type_names)
+
+
+def model_instance_ids(doc, rec, type_names):
+    """Ids of placed instances of the picked types (all types if none)."""
+    data = rec.get("model") or {}
+    uids = data.get("type_uids", {})
+    names = type_names or list(rec.get("types", []))
+    wanted = set()
+    for n in names:
+        sym = doc.GetElement(uids.get(n)) if uids.get(n) else None
+        if sym is not None:
+            wanted.add(sym.Id.ToString())
+    ids = List[DB.ElementId]()
+    if not wanted:
+        return ids
+    for inst in DB.FilteredElementCollector(doc).OfClass(DB.FamilyInstance):
+        try:
+            if inst.GetTypeId().ToString() in wanted:
+                ids.Add(inst.Id)
+        except Exception:
+            pass
+    return ids
+
+
 class TypeDropHandler(UI.IDropHandler):
     """Runs when a dragged tile is dropped into a Revit view. Instead of letting
     Revit load the whole .rfa (every type), we load just the picked types and
-    then start placing the first one."""
+    then start placing the first one. A family from the model isn't loaded
+    again: placing starts straight away."""
     def __init__(self, window, rec, types, use_cat):
         self.window = window
         self.rec = rec
@@ -650,7 +786,10 @@ class TypeDropHandler(UI.IDropHandler):
 
     def Execute(self, uidoc, data):
         try:
-            self.window._job_doc(uidoc, self.rec, self.types, self.use_cat, True)
+            if self.rec.get("model"):
+                self.window._place_model_doc(uidoc, self.rec, self.types)
+            else:
+                self.window._job_doc(uidoc, self.rec, self.types, self.use_cat, True)
         except Exception as ex:
             try:
                 self.window.set_action_status(u"Drop failed: {}".format(ex))
@@ -1158,6 +1297,18 @@ class FamilyItem(_NotifyBase):
         self.OnPropertyChanged("border")
 
 
+class TypeEntry(object):
+    """One row of the types list. The list shows `label` (the name, plus how
+    many are placed for a family in the model); actions use `name`."""
+    def __init__(self, name, count=None):
+        self.name = name
+        self._label = vm.type_label(name, count)
+
+    @property
+    def label(self):
+        return self._label
+
+
 class TileRow(object):
     """One row of tiles. The browser virtualizes rows, so only rows on (or just
     off) screen get built."""
@@ -1203,6 +1354,30 @@ MAIN_XAML = """
         </Setter.Value>
       </Setter>
     </Style>
+    <Style x:Key="ModeToggle" TargetType="ToggleButton">
+      <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+      <Setter Property="Height" Value="26"/>
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToggleButton">
+            <Border x:Name="bd" Background="{DynamicResource BtnBg}" BorderBrush="{DynamicResource BtnBorder}"
+                    BorderThickness="1" CornerRadius="3">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="6,0"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="{DynamicResource CtrlHover}"/>
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="{DynamicResource SelBg}"/>
+                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource SelBorder}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
   </Window.Resources>
   <Grid Margin="10">
     <Grid.RowDefinitions>
@@ -1215,12 +1390,15 @@ MAIN_XAML = """
       <Button DockPanel.Dock="Right" Content="Settings..." Width="90" Margin="6,0,0,0" Click="libraries_click"/>
       <ComboBox x:Name="lib_cb" DockPanel.Dock="Right" Width="200" Margin="6,0,0,0" SelectionChanged="lib_changed"/>
       <ComboBox x:Name="cat_cb" DockPanel.Dock="Right" Width="200" Margin="6,0,0,0" SelectionChanged="filter_changed"/>
+      <ToggleButton x:Name="model_tg" DockPanel.Dock="Right" Content="This model" Width="90" Margin="6,0,0,0"
+                    Style="{StaticResource ModeToggle}" Click="model_toggle_click"
+                    ToolTip="Browse the families already loaded in the active model instead of your libraries. Shortcut: type / first in the search box."/>
       <TextBlock Text="Search:" VerticalAlignment="Center" Margin="0,0,6,0"/>
       <Grid>
         <TextBox x:Name="search_tb" TextChanged="search_changed" KeyDown="search_keydown"
                  VerticalContentAlignment="Center" Height="26"
                  ToolTip="Matches name, category, folder, OmniClass and type names. Esc clears; Enter loads and places."/>
-        <TextBlock x:Name="search_hint" Text="Type anywhere to search" Margin="6,0,0,0"
+        <TextBlock x:Name="search_hint" Text="Type anywhere to search  ·  / for this model" Margin="6,0,0,0"
                    VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource SubFg}"/>
       </Grid>
     </DockPanel>
@@ -1284,11 +1462,14 @@ MAIN_XAML = """
             <TextBlock Text="Types (Ctrl / Shift to pick several):" Margin="0,10,0,4"/>
           </StackPanel>
           <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
-            <Button Content="Show in folder" Width="100" Margin="0,0,6,0" Click="reveal_click"/>
-            <Button Content="Load" Width="60" Margin="0,0,6,0" Click="load_click"/>
-            <Button Content="Load + Place" Width="100" Click="place_click"/>
+            <Button x:Name="reveal_btn" Content="Show in folder" Width="100" Margin="0,0,6,0" Click="reveal_click"
+                    ToolTip="Open the family's folder in Explorer"/>
+            <Button x:Name="load_btn" Content="Load" Width="60" Margin="0,0,6,0" Click="load_click"
+                    ToolTip="Load the picked types without placing"/>
+            <Button x:Name="place_btn" Content="Load + Place" Width="100" Click="place_click"
+                    ToolTip="Load the picked types and start placing the first one (Enter)"/>
           </StackPanel>
-          <ListBox x:Name="types_lb" SelectionMode="Extended" Style="{StaticResource PlainList}"
+          <ListBox x:Name="types_lb" SelectionMode="Extended" Style="{StaticResource PlainList}" DisplayMemberPath="label"
                    ItemContainerStyle="{StaticResource PlainItem}"/>
         </DockPanel>
       </Border>
@@ -1303,6 +1484,10 @@ MAIN_XAML = """
         <Slider x:Name="size_sl" Width="140" Minimum="64" Maximum="256" SmallChange="8" LargeChange="32"
                 VerticalAlignment="Center" ValueChanged="size_changed" ToolTip="Thumbnail size"/>
       </StackPanel>
+      <!-- Keyboard hint and "?" list, bottom-left (docs/ui-standards.md section 5) -->
+      <TextBlock x:Name="hint_tb" DockPanel.Dock="Left" VerticalAlignment="Center" Foreground="{DynamicResource SubFg}"/>
+      <TextBlock x:Name="keys_tb" DockPanel.Dock="Left" Text="?" FontWeight="Bold" Margin="6,0,14,0" Cursor="Help"
+                 VerticalAlignment="Center" Foreground="{DynamicResource SubFg}" ToolTipService.ShowDuration="60000"/>
       <TextBlock x:Name="status_tb" VerticalAlignment="Center" Foreground="{DynamicResource SubFg}" TextTrimming="CharacterEllipsis"/>
     </DockPanel>
   </Grid>
@@ -1337,6 +1522,12 @@ class ValetWindow(forms.WPFWindow):
         self.filter_status = ""
         self.scan_status = ""
         self.action_status = ""
+        self.model_mode = False      # "This model": browse families loaded in the active model
+        self.model_items = []
+        self.model_doc = u""
+        self._model_thumbs = {}      # thumbnail path -> saved path ("" = no preview), this Revit session
+        self._thumb_queue = []
+        self._collect_pending = False
         self.loader = ThumbLoader(self.Dispatcher)
         self.scanner = None
         self.timer = DispatcherTimer()
@@ -1350,6 +1541,9 @@ class ValetWindow(forms.WPFWindow):
         self.Closed += self._on_closed
         self.PreviewTextInput += self._type_to_search
         self.PreviewKeyDown += self._window_keydown
+        self.Activated += self._on_activated
+        self.keys_tb.ToolTip = vm.shortcut_list()
+        self._update_hint()
         self.restore_geometry()
         self.load_libraries()
         self._ready = True
@@ -1407,7 +1601,7 @@ class ValetWindow(forms.WPFWindow):
             items.append(it)
         items.sort(key=lambda i: i.sort_key)
         self.lib_items[lib] = items
-        if self.selected is not None and self.selected.lib == lib:
+        if self.selected is not None and self.selected.lib == lib and not self.model_mode:
             path = self.selected.rec["path"]
             match = [i for i in items if i.rec["path"] == path]
             self.selected = match[0] if match else None
@@ -1433,11 +1627,18 @@ class ValetWindow(forms.WPFWindow):
         li = self.lib_cb.SelectedIndex
         return self.libs if li <= 0 or li > len(self.libs) else [self.libs[li - 1]]
 
+    def _source_lists(self):
+        """The item lists being browsed: the model's families in "This model"
+        mode, otherwise the libraries picked on the right."""
+        if self.model_mode:
+            return [self.model_items]
+        return [self.lib_items.get(lib, []) for lib in self._selected_libs()]
+
     def _refresh_categories(self):
-        """Only list categories that exist in the library picked on the right."""
+        """Only list categories that exist in what's being browsed."""
         cats = set()
-        for lib in self._selected_libs():
-            for it in self.lib_items.get(lib, []):
+        for items in self._source_lists():
+            for it in items:
                 cats.add(it.category)
         values = [ALL_CATS] + sorted(cats)
         cur = self.cat_cb.SelectedItem
@@ -1463,11 +1664,10 @@ class ValetWindow(forms.WPFWindow):
     def apply_filter(self, keep_scroll=False):
         terms = (self.search_tb.Text or u"").lower().split()
         cat = self.cat_cb.SelectedItem
-        libs = self._selected_libs()
+        lists = self._source_lists()
         shown = []
         total = 0
-        for lib in libs:
-            items = self.lib_items.get(lib, [])
+        for items in lists:
             total += len(items)
             for it in items:
                 if cat not in (None, ALL_CATS) and it.category != cat:
@@ -1475,11 +1675,15 @@ class ValetWindow(forms.WPFWindow):
                 if terms and not all(t in it.haystack for t in terms):
                     continue
                 shown.append(it)
-        if len(libs) > 1:
+        if len(lists) > 1:
             shown.sort(key=lambda i: i.sort_key)
         self.shown = shown
         self._rebuild_rows(keep_scroll)
-        self.filter_status = u"{:,} of {:,} families".format(len(shown), total)
+        if self.model_mode:
+            self.filter_status = u"{:,} of {:,} families in {}".format(
+                len(shown), total, self.model_doc or u"this model")
+        else:
+            self.filter_status = u"{:,} of {:,} families".format(len(shown), total)
         self._update_status()
 
     def _columns(self):
@@ -1519,7 +1723,16 @@ class ValetWindow(forms.WPFWindow):
 
     # events: search + filters ---------------------------------------------
     def search_changed(self, sender, args):
+        switch, rest = vm.take_mode_prefix(self.search_tb.Text)
+        if switch and self._ready:
+            # "/" first: browse this model. The "/" isn't part of the search.
+            self.search_tb.Text = rest            # fires search_changed again
+            self.search_tb.CaretIndex = len(rest)
+            if not self.model_mode:
+                self.set_model_mode(True)
+            return
         self.search_hint.Visibility = Visibility.Collapsed if self.search_tb.Text else Visibility.Visible
+        self._update_hint()
         if self._ready:
             self.schedule_filter(keep_scroll=False)
 
@@ -1581,11 +1794,19 @@ class ValetWindow(forms.WPFWindow):
         args.Handled = True
 
     def _window_keydown(self, sender, args):
-        """Esc anywhere clears the search."""
-        if args.Key == Key.Escape and self.search_tb.Text:
+        """Esc anywhere clears the search; with the search empty, Esc leaves
+        "This model" and goes back to the libraries."""
+        if args.Key != Key.Escape:
+            return
+        action = vm.esc_action(bool(self.search_tb.Text), self.model_mode)
+        if action == "clear":
             self.search_tb.Text = ""
-            self.search_tb.Focus()
-            args.Handled = True
+        elif action == "leave":
+            self.set_model_mode(False)
+        else:
+            return
+        self.search_tb.Focus()
+        args.Handled = True
 
     def search_keydown(self, sender, args):
         if args.Key == Key.Escape:
@@ -1644,7 +1865,7 @@ class ValetWindow(forms.WPFWindow):
         self._drag_item = None
         if it is not self.selected:
             self.select(it)
-        types = [str(t) for t in self.types_lb.SelectedItems]
+        types = self._picked_types()
         if self.current_uses_catalog and not types:
             self.set_action_status(u"This family has a type catalog. Pick at least one type, then drag.")
             return
@@ -1653,6 +1874,7 @@ class ValetWindow(forms.WPFWindow):
             what = u", ".join(types) if types else u"all types"
             self.set_action_status(u"Dragging {} ({})...".format(it.name, what))
             # With a drop handler, Revit calls our code on drop instead of loading the whole file
+            # (for a family in the model the path is "model:<UniqueId>"; the handler ignores it)
             UI.UIApplication.DoDragDrop(it.rec["path"], handler)
         except Exception as ex:
             self.set_action_status(u"Drag and drop failed: {}".format(ex))
@@ -1665,6 +1887,9 @@ class ValetWindow(forms.WPFWindow):
         self.selected = it
         it.set_selected(True)
         rec = it.rec
+        if rec.get("model"):
+            self._show_model_family(it)
+            return
         cat = catalog_path(rec["path"])
         types = read_catalog_types(cat) if cat else list(rec.get("types", []))
         self.current_uses_catalog = bool(cat)
@@ -1678,22 +1903,176 @@ class ValetWindow(forms.WPFWindow):
         meta.append(u"Type catalog: {} types".format(len(types)) if cat
                     else u"{} types in family".format(len(types)))
         self.detail_meta.Text = u"\n".join(meta)
-        self.types_lb.ItemsSource = types
+        self.types_lb.ItemsSource = [TypeEntry(t) for t in types]
         if types:
             self.types_lb.SelectedIndex = 0
+
+    def _show_model_family(self, it, keep_types=None):
+        rec = it.rec
+        data = rec["model"]
+        self.current_uses_catalog = False
+        self.detail_img.Source = load_bitmap(rec.get("thumb"), 260)
+        self.detail_name.Text = it.name
+        self.detail_meta.Text = u"\n".join([
+            u"Category: " + it.category,
+            u"In model: " + data.get("doc", u""),
+            vm.family_summary(data.get("counts", {})),
+        ])
+        entries = [TypeEntry(t, data["counts"].get(t, 0)) for t in rec.get("types", [])]
+        self.types_lb.ItemsSource = entries
+        picked = [e for e in entries if keep_types and e.name in keep_types]
+        if picked:
+            for e in picked:
+                self.types_lb.SelectedItems.Add(e)
+        elif entries:
+            self.types_lb.SelectedIndex = 0
+
+    def _picked_types(self):
+        return [e.name for e in self.types_lb.SelectedItems]
+
+    def _clear_details(self):
+        if self.selected is not None:
+            self.selected.set_selected(False)
+        self.selected = None
+        self.types_lb.ItemsSource = None
+        self.detail_img.Source = None
+        self.detail_name.Text = u"Pick a family"
+        self.detail_meta.Text = u"Click a tile to see its types."
+
+    # "This model" mode -------------------------------------------------------
+    def model_toggle_click(self, sender, args):
+        self.set_model_mode(bool(self.model_tg.IsChecked))
+        self.search_tb.Focus()
+
+    def set_model_mode(self, on):
+        self.model_tg.IsChecked = on
+        if on == self.model_mode:
+            return
+        self.model_mode = on
+        self._clear_details()
+        self.lib_cb.IsEnabled = not on
+        self.load_btn.Visibility = Visibility.Collapsed if on else Visibility.Visible
+        self.place_btn.Content = u"Place" if on else u"Load + Place"
+        self.place_btn.ToolTip = (u"Start placing the picked type (Enter)" if on else
+                                  u"Load the picked types and start placing the first one (Enter)")
+        self.reveal_btn.Content = u"Select placed" if on else u"Show in folder"
+        self.reveal_btn.ToolTip = (u"Select every placed instance of the picked types (all types if none are picked)"
+                                   if on else u"Open the family's folder in Explorer")
+        self.search_hint.Text = (u"Searching this model  ·  Esc to go back" if on
+                                 else u"Type anywhere to search  ·  / for this model")
+        self._update_hint()
+        if on:
+            self.model_items = []
+            self.refresh_model()
+        self._refresh_categories()
+        self.apply_filter(False)
+
+    def _update_hint(self):
+        if not self.model_mode:
+            ctx = "library"
+        else:
+            ctx = "model_search" if self.search_tb.Text else "model"
+        self.hint_tb.Text = vm.hint(ctx)
+
+    def _on_activated(self, sender, args):
+        # coming back from Revit: the model may have changed (placed, loaded,
+        # another model made active), so re-read it
+        if self._ready and self.model_mode:
+            self.refresh_model()
+
+    def refresh_model(self):
+        if self._collect_pending:
+            return
+        self._collect_pending = True
+        self.run_in_revit(self._collect_model_job)
+
+    def _collect_model_job(self, uiapp):   # API context
+        self._collect_pending = False
+        if not self.model_mode:
+            return
+        uidoc = uiapp.ActiveUIDocument
+        if uidoc is None or uidoc.Document.IsFamilyDocument:
+            self.model_doc = u""
+            self.model_items = []
+            self.set_action_status(u"Open a project to browse its families.")
+        else:
+            doc = uidoc.Document
+            self.model_doc = doc.Title
+            recs = collect_model_records(doc)
+            queue = []
+            for r in recs:
+                data = r["model"]
+                path = model_thumb_path(doc.Title, data["thumb_uid"])
+                if path in self._model_thumbs:
+                    r["thumb"] = self._model_thumbs[path]
+                else:
+                    queue.append((r["path"], data["thumb_uid"], path))
+            self._set_model_items(recs)
+            self._thumb_queue = queue
+            if queue:
+                self.run_in_revit(self._thumb_job)
+        self._refresh_categories()
+        self.apply_filter(True)
+
+    def _set_model_items(self, recs):
+        keep = self._picked_types() if self.selected is not None else None
+        old_path = self.selected.rec["path"] if self.selected is not None else None
+        items = [FamilyItem(r, vm.MODEL_KEY, self.loader) for r in recs]
+        items.sort(key=lambda i: i.sort_key)
+        self.model_items = items
+        self.selected = None
+        for it in items:
+            if it.rec["path"] == old_path:   # keep the open family (counts may have changed)
+                self.selected = it
+                it.set_selected(True)
+                self._show_model_family(it, keep)
+                break
+        else:
+            if old_path is not None:
+                self._clear_details()
+
+    THUMBS_PER_RUN = 15   # Revit stays responsive between batches
+
+    def _thumb_job(self, uiapp):   # API context
+        uidoc = uiapp.ActiveUIDocument
+        if (not self.model_mode or uidoc is None or
+                uidoc.Document.Title != self.model_doc):
+            self._thumb_queue = []
+            return
+        doc = uidoc.Document
+        batch, self._thumb_queue = self._thumb_queue[:self.THUMBS_PER_RUN], self._thumb_queue[self.THUMBS_PER_RUN:]
+        by_path = dict((it.rec["path"], it) for it in self.model_items)
+        for rec_path, type_uid, path in batch:
+            try:
+                saved = write_model_thumb(doc, type_uid, path)
+            except Exception:
+                saved = ""
+            self._model_thumbs[path] = saved
+            it = by_path.get(rec_path)
+            if it is None or not saved:
+                continue
+            it.rec["thumb"] = saved
+            it.drop_thumb()
+            it.OnPropertyChanged("thumb")
+            if it is self.selected:
+                self.detail_img.Source = load_bitmap(saved, 260)
+        if self._thumb_queue:
+            self.run_in_revit(self._thumb_job)
 
     # events: actions ---------------------------------------------------
     def _selection(self):
         if self.selected is None:
             forms.alert("Pick a family first.")
             return None
-        types = [str(t) for t in self.types_lb.SelectedItems]
+        types = self._picked_types()
         if self.current_uses_catalog and not types:
             forms.alert("This family has a type catalog. Pick at least one type.")
             return None
         return self.selected, types, self.current_uses_catalog
 
     def load_click(self, sender, args):
+        if self.model_mode:
+            return   # already loaded (the button is hidden in this mode)
         sel = self._selection()
         if sel:
             it, types, use_cat = sel
@@ -1703,7 +2082,10 @@ class ValetWindow(forms.WPFWindow):
 
     def place_click(self, sender, args):
         sel = self._selection()
-        if sel:
+        if sel and sel[0].rec.get("model"):
+            rec, types = sel[0].rec, sel[1]
+            self.run_in_revit(lambda uiapp: self._place_model(uiapp, rec, types))
+        elif sel:
             it, types, use_cat = sel
             self.set_action_status(u"Loading {}...".format(it.name))
             rec = it.rec
@@ -1731,6 +2113,33 @@ class ValetWindow(forms.WPFWindow):
         if target is None:
             self.set_action_status(u"{} has no types to place".format(rec["name"]))
             return
+        self._start_placing(uidoc, doc, target, rec["name"], loaded=True)
+
+    def _place_model(self, uiapp, rec, types):   # API context
+        uidoc = uiapp.ActiveUIDocument
+        if uidoc is None:
+            self.set_action_status(u"Open a model first.")
+            return
+        self._place_model_doc(uidoc, rec, types)
+
+    def _place_model_doc(self, uidoc, rec, types):   # API context (button or drop)
+        doc = uidoc.Document
+        target = model_symbol(doc, rec, types)
+        if target is None:
+            self.set_action_status(u"{} isn't in {}".format(rec["name"], doc.Title))
+            return
+        self._start_placing(uidoc, doc, target, rec["name"], loaded=False)
+
+    def _select_placed(self, uiapp, rec, types):   # API context
+        uidoc = uiapp.ActiveUIDocument
+        if uidoc is None:
+            return
+        ids = model_instance_ids(uidoc.Document, rec, types)
+        uidoc.Selection.SetElementIds(ids)
+        what = u", ".join(types) if types else u"all types"
+        self.set_action_status(u"Selected {:,} placed {} ({})".format(ids.Count, rec["name"], what))
+
+    def _start_placing(self, uidoc, doc, target, fam_name, loaded):   # API context
         if not target.IsActive:
             with revit.Transaction("Valet Lite: activate type", doc=doc):
                 target.Activate()
@@ -1738,13 +2147,20 @@ class ValetWindow(forms.WPFWindow):
         try:
             uidoc.PostRequestForElementTypePlacement(target)   # placement starts once this returns
             self.set_action_status(u"Placing {} : {}  (click in the view, Esc when done)".format(
-                rec["name"], symbol_name(target)))
+                fam_name, symbol_name(target)))
         except Exception as ex:
-            self.set_action_status(u"Loaded {}, but can't place it here".format(rec["name"]))
-            forms.alert(u"{} was loaded, but can't be placed in this view.\n\n{}".format(rec["name"], ex))
+            if loaded:
+                self.set_action_status(u"Loaded {}, but can't place it here".format(fam_name))
+                forms.alert(u"{} was loaded, but can't be placed in this view.\n\n{}".format(fam_name, ex))
+            else:
+                self.set_action_status(u"Can't place {} here".format(fam_name))
+                forms.alert(u"{} can't be placed in this view.\n\n{}".format(fam_name, ex))
 
     def reveal_click(self, sender, args):
-        if self.selected is not None:
+        if self.selected is not None and self.selected.rec.get("model"):
+            rec, types = self.selected.rec, self._picked_types()
+            self.run_in_revit(lambda uiapp: self._select_placed(uiapp, rec, types))
+        elif self.selected is not None:
             Process.Start("explorer.exe", u'/select,"{}"'.format(self.selected.rec["path"]))
 
     def libraries_click(self, sender, args):

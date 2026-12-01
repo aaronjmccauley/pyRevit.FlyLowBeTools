@@ -9,6 +9,7 @@ What each program we build tools around is **documented** to do, written down on
 | Enscape (for Revit and for Rhino) | [enscape.md](enscape.md) |
 | Rhino (PBR materials, scripting, rendering) | [rhino.md](rhino.md) |
 | pyRevit (bundles, engines, install, helpers) | [pyrevit.md](pyrevit.md) |
+| Revit families in a model (preview images, drag and drop, placing) | [revit-families.md](revit-families.md) |
 
 ## The rule
 
