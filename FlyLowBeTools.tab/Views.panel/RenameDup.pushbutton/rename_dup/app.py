@@ -40,12 +40,23 @@ def _report(result, mode):
             (result.created["sheet"], u"sheet"),
             (result.created["view"], u"view"),
             (result.created["legend"], u"legend"),
-            (result.created["schedule"], u"schedule")) if n]
+            (result.created["schedule"], u"schedule"),
+            (result.created["model_group"], u"model group type"),
+            (result.created["detail_group"], u"detail group type")) if n]
         lines.append(u"Created {0}.".format(u", ".join(made) if made
                                             else u"nothing"))
         if result.placed_renamed:
             lines.append(u"Renamed {0} copied onto the new sheets.".format(
                 _plural(result.placed_renamed, u"view")))
+        if result.parts_renamed:
+            lines.append(u"Renamed {0} copied with the groups.".format(
+                _plural(result.parts_renamed, u"attached detail group")))
+        if result.nested_made:
+            lines.append(u"Copied {0}.".format(
+                _plural(result.nested_made, u"nested group type")))
+        if result.swapped:
+            lines.append(u"Swapped {0} to the new type.".format(
+                _plural(result.swapped, u"placed group")))
     if result.failures:
         lines.append(u"{0} didn't work; see details.".format(
             _plural(len(result.failures), u"item")))
@@ -73,7 +84,7 @@ def launch(uiapp):
 
     collector = Collector(doc)
     if not collector.items:
-        forms.alert(u"There are no views or sheets to work on.",
+        forms.alert(u"There are no views, sheets or groups to work on.",
                     title=APP_NAME)
         return
     cfg = script.get_config(CONFIG_SECTION)

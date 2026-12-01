@@ -120,6 +120,8 @@
                             <ComboBoxItem Content="Sheets" Tag="sheet"/>
                             <ComboBoxItem Content="Legends" Tag="legend"/>
                             <ComboBoxItem Content="Schedules" Tag="schedule"/>
+                            <ComboBoxItem Content="Model groups" Tag="model_group"/>
+                            <ComboBoxItem Content="Detail groups" Tag="detail_group"/>
                         </ComboBox>
                     </DockPanel>
                     <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
@@ -192,6 +194,16 @@
                                 <ComboBoxItem Content="As Dependent" Tag="dependent"/>
                             </ComboBox>
                         </StackPanel>
+                        <StackPanel x:Name="GroupOptions" Orientation="Horizontal" Margin="0,6,0,0">
+                            <TextBlock Text="Groups" Width="90" Style="{DynamicResource Label}"/>
+                            <TextBlock Text="New type, not placed" Margin="0,0,16,0" VerticalAlignment="Center"
+                                       Style="{DynamicResource Muted}"
+                                       ToolTip="Each copy is a new group type in the Project Browser. Nothing is placed in the model unless you swap placed groups to it."/>
+                            <CheckBox x:Name="GroupSwap" Content="Swap selected" Margin="0,0,16,0"
+                                      ToolTip="Switch the groups you selected in the model before opening Rename&amp;Dup to the new type (the first copy, if you make several). Only available when placed groups were selected."/>
+                            <CheckBox x:Name="GroupNested" Content="Duplicate nested groups too"
+                                      ToolTip="Give each copy of a model group its own copies of the groups nested inside it, named with the Attached &amp; nested rules. Revit can't edit a group's contents directly, so the copy is rebuilt: its origin can move, and it won't keep attached detail groups. Only groups nested one level down are copied."/>
+                        </StackPanel>
                     </StackPanel>
                 </Border>
 
@@ -199,8 +211,8 @@
                 <Border Grid.Row="1" Style="{DynamicResource Section}" Margin="0,0,0,10">
                     <DockPanel>
                     <DockPanel x:Name="GroupsPanel" DockPanel.Dock="Left" Width="200" Margin="0,0,12,0">
-                        <TextBlock DockPanel.Dock="Top" Text="Groups" Style="{DynamicResource Heading}"
-                                   ToolTip="Each group has its own rules. Rows use Main unless you move them to another group."/>
+                        <TextBlock DockPanel.Dock="Top" Text="Rule groups" Style="{DynamicResource Heading}"
+                                   ToolTip="Each rule group has its own rules. Rows use Main unless you move them to another group."/>
                         <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
                             <Button x:Name="DeleteGroupButton" DockPanel.Dock="Right" Content="Delete" Margin="0"
                                     Style="{DynamicResource FlatButton}"
@@ -228,6 +240,12 @@
                                 <RadioButton x:Name="TabPlaced" Content="Views on sheets" GroupName="RuleTab"
                                              Style="{DynamicResource Segment}"
                                              ToolTip="Naming rules for the views copied with each sheet. In these rules, {number} and {sheetname} mean the NEW sheet."/>
+                                <RadioButton x:Name="TabGroupTypes" Content="Group types" GroupName="RuleTab"
+                                             Style="{DynamicResource Segment}"
+                                             ToolTip="Naming rules for model and detail group types."/>
+                                <RadioButton x:Name="TabGroupParts" Content="Attached &amp; nested" GroupName="RuleTab"
+                                             Style="{DynamicResource Segment}"
+                                             ToolTip="Naming rules for the attached detail groups that go with each model group, and for nested groups when they're copied too. In these rules, {group} means the model group's NEW name."/>
                             </StackPanel>
                         </DockPanel>
 
@@ -283,6 +301,7 @@
                                     <ComboBoxItem Content="{}{number}  sheet number" Tag="{}{number}"/>
                                     <ComboBoxItem Content="{}{sheetname}  sheet name" Tag="{}{sheetname}"/>
                                     <ComboBoxItem Content="{}{template}  view template" Tag="{}{template}"/>
+                                    <ComboBoxItem Content="{}{group}  model group's new name" Tag="{}{group}"/>
                                     <ComboBoxItem Content="{}{param:...}  any parameter" Tag="{}{param:}"/>
                                 </ComboBox>
                                 <TextBlock x:Name="TokenHint" Text="Insert token" Margin="8,0,0,0"
@@ -365,8 +384,8 @@
                             <TextBlock Text="Preview" Style="{DynamicResource Heading}" Margin="0"
                                        VerticalAlignment="Center"/>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                            <Button x:Name="NewGroupButton" Content="New group from selection" Margin="0,0,16,0"
-                                    ToolTip="Move the selected preview rows into a new group with its own rules. Select rows with Ctrl or Shift first."/>
+                            <Button x:Name="NewGroupButton" Content="New rule group from selection" Margin="0,0,16,0"
+                                    ToolTip="Move the selected preview rows into a new rule group with its own rules. Select rows with Ctrl or Shift first."/>
                             <StackPanel x:Name="OverridePanel" Orientation="Horizontal">
                                 <TextBlock Text="Selected rows" Style="{DynamicResource Label}"/>
                                 <ComboBox x:Name="OverrideBox" Width="160"
@@ -389,7 +408,7 @@
                                     <DataGridTextColumn Header="Type" Binding="{Binding Kind}" Width="120" IsReadOnly="True"/>
                                     <DataGridTextColumn Header="Original" Binding="{Binding Original}" Width="*" IsReadOnly="True"/>
                                     <DataGridTextColumn Header="New" Binding="{Binding New}" Width="*" FontWeight="SemiBold"/>
-                                    <DataGridTextColumn Header="Group" Binding="{Binding Group}" Width="90" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="Rule group" Binding="{Binding Group}" Width="90" IsReadOnly="True"/>
                                     <DataGridTextColumn Header="Option" Binding="{Binding Option}" Width="Auto" IsReadOnly="True"/>
                                     <DataGridTextColumn Header="Status" Binding="{Binding StatusText}" Width="90" IsReadOnly="True"/>
                                 </DataGrid.Columns>
@@ -422,5 +441,14 @@
                    Margin="0,0,0,-18"
                    IsHitTestVisible="False"
                    Grid.RowSpan="99" Grid.ColumnSpan="99"/>
+
+        <!-- Keyboard hint (ui-standards §5): what the keys do right now, and "?" for the full list -->
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                    Margin="0,0,0,-19" Grid.RowSpan="99" Grid.ColumnSpan="99">
+            <TextBlock x:Name="ShortcutHelp" Text="?" FontWeight="SemiBold" Margin="0,0,8,0"
+                       Foreground="{DynamicResource FgMuted}" FontSize="10" Cursor="Help"/>
+            <TextBlock x:Name="HintText" Foreground="{DynamicResource FgMuted}" FontSize="10"
+                       IsHitTestVisible="False"/>
+        </StackPanel>
     </Grid>
 </Window>
