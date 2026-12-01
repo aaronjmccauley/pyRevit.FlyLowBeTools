@@ -2,7 +2,7 @@
 
 A pyRevit family browser. It shows your office family libraries as a thumbnail grid you can search, then loads only the types you pick: you can load them, load and place them, or drag them straight into a view.
 
-Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 2.4.0. It's a script plus two small helper modules, with nothing to install.
+Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 2.4.1. It's a script plus two small helper modules, with nothing to install.
 
 ## Install
 
@@ -22,7 +22,7 @@ Then click pyRevit → **Reload**.
   - **Just start typing** while Valet Lite is the active window: the keys go to the search box from anywhere in the window (the tile grid, the types list, a dropdown). Typing inside another text box stays there.
   - **Esc** clears the search, wherever the focus is.
   - **Enter** runs Load + Place on the selected family.
-  - **/** as the first character switches to **This model** (below).
+  - **/** switches between your libraries and **This model** (below), keeping what you've typed.
   - The bottom-left of the status bar shows the keys for the current mode; hover the **?** beside it for the full list.
 - The **category** and **library** dropdowns narrow the grid. The category list only shows categories that exist in the chosen library.
 - **Click a tile** to see its types on the right. Pick one or several with Ctrl/Shift.
@@ -34,14 +34,14 @@ Then click pyRevit → **Reload**.
 - **Show in folder** opens the family's folder in Explorer.
 - The **Size** slider sets the thumbnail size.
 
-**This model.** Click **This model** next to the search box, or type `/` as the first character of a search, to browse the families already loaded in the active model instead of your libraries. It works like a faster Project Browser for families:
+**This model.** Click **This model** next to the search box, or press `/`, to browse the families already loaded in the active model instead of your libraries. It works like a faster Project Browser for families:
 
 - Tiles show Revit's own type preview (the picture from the Properties type selector). Pictures fill in a few at a time the first time you open a model in a Revit session, so Revit stays responsive; after that they come from a cache.
 - The types list shows how many of each type are placed, for example `36" x 84"   (12 placed)`.
 - **Place** (or Enter, or double-click) starts placing the picked type. Nothing is reloaded. Dragging a tile into a view works too.
 - **Select placed** selects every placed instance of the picked types (all of the family's types if none are picked).
 - The library dropdown is off while you're in this mode. The category dropdown lists the model's categories.
-- **Esc** clears the search; with the search empty, Esc goes back to your libraries.
+- **/** goes back to your libraries (and in again). It's never typed into the search box, so your search stays and runs on the other side. **Esc** clears the search.
 - The list refreshes when you come back to the window, so families you just loaded or placed show up.
 - Loadable families only: system families (walls, floors) and in-place families aren't listed. Counts are for placed family instances, so tags and other annotation families show "not placed".
 
@@ -72,11 +72,12 @@ Separate entries with commas; case doesn't matter. Folders a rule skips show gre
 - **A library looks stale or thumbnails are wrong:** open Settings, select the library and click **Rebuild index**. Every family is re-read in the background.
 - **A family is missing:** check whether its folder is skipped in Settings (unticked, or caught by a "named" or "containing" rule).
 - **Changes to the tool don't show up:** click pyRevit → Reload. Valet Lite keeps its window, and its code, alive while Revit runs.
+- **"Revit isn't taking requests right now":** Revit runs no add-in code while you're editing a group (or in another edit mode such as a sketch), so Valet can't read the model, load or place until you click Finish or Cancel. In **This model** the last list read stays up meanwhile. A Place or Select request made while Revit was busy is dropped after 5 seconds, so nothing starts placing by surprise when you finish.
 - **"Loaded, but can't be placed in this view":** the family loaded fine. Switch to a view that can host it (for example a plan for doors) and place it from the Project Browser.
 
 ## Development
 
-`valet_folders.py` holds the folder-skipping rules and the folder walk, and `valet_model.py` holds the pure parts of **This model** (the `/` prefix, type labels, Esc, keyboard hints). Both are pure Python, tested with pytest under CPython 3 (`tests/valet_lite/`). Everything else is in `script.py` and runs only inside Revit. The Revit API facts behind **This model** are in `docs/capabilities/revit-families.md`.
+`valet_folders.py` holds the folder-skipping rules and the folder walk, and `valet_model.py` holds the pure parts of **This model** (the `/` key, type labels, keyboard hints, when a waiting request is too old). Both are pure Python, tested with pytest under CPython 3 (`tests/valet_lite/`). Everything else is in `script.py` and runs only inside Revit. The Revit API facts behind **This model** are in `docs/capabilities/revit-families.md`.
 
 ```bash
 python3 -m pytest tests/valet_lite

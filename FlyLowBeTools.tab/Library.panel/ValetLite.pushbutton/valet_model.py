@@ -3,25 +3,41 @@
 pytest can check them under CPython 3. script.py does the Revit and window
 work.
 
-- The "/" prefix: typing "/" first in the search box switches to this model.
+- The "/" key: toggles this model on and off; the search text stays.
+- Revit busy (editing a group): when a queued action is too old to run.
 - Type labels with how many of each type are placed.
 - The keyboard hint line and the "?" shortcut list (docs/ui-standards.md §5).
 """
 
-MODE_PREFIX = u"/"
+MODE_KEY = u"/"
 MODEL_KEY = u"This model"          # FamilyItem.lib for families in the model
 MODEL_PATH_PREFIX = u"model:"      # rec["path"] for a family in the model
 
 
-def take_mode_prefix(text):
-    """(switch, rest): switch is True when the search text starts with "/",
-    and rest is the text without it. Leading spaces before the "/" count too,
-    so " /door" still switches."""
-    text = text or u""
-    stripped = text.lstrip()
-    if stripped.startswith(MODE_PREFIX):
-        return True, stripped[len(MODE_PREFIX):]
-    return False, text
+def is_mode_key(text):
+    """True for the keystroke that toggles "This model". It's never typed
+    into the search box, so the search text stays as it is."""
+    return text == MODE_KEY
+
+
+# ---------------------------------------------------------------------------
+# Revit busy. Revit runs no add-in code while you edit a group (or another
+# edit mode), so Valet's queued actions wait until you finish. Reading the
+# model can wait; placing or selecting would surprise you later, so those
+# are dropped once they're older than this.
+# ---------------------------------------------------------------------------
+BUSY_AFTER_S = 1.5      # no answer from Revit after this long: say why
+ACTION_MAX_AGE_S = 5.0  # a place/select request older than this is dropped
+
+BUSY_TEXT = (u"Revit isn't taking requests right now. If you're editing a group, "
+             u"click Finish (or Cancel) first, then try again.")
+
+
+def is_stale(queued_at, now, max_age=ACTION_MAX_AGE_S):
+    """True when a queued action is too old to run. max_age None never expires."""
+    if max_age is None:
+        return False
+    return (now - queued_at) > max_age
 
 
 def model_path(unique_id):
@@ -63,8 +79,8 @@ def family_summary(type_counts):
 # ---------------------------------------------------------------------------
 SHORTCUTS = (
     (u"Just type", u"search, from anywhere in the window"),
-    (u"/ (first)", u"search only the families in this model"),
-    (u"Esc", u"clear the search; again to go back to the libraries"),
+    (u"/", u"switch between your libraries and this model (keeps the search)"),
+    (u"Esc", u"clear the search"),
     (u"Enter", u"place the picked type (library families load first)"),
     (u"Double-click a tile", u"same as Enter"),
     (u"Ctrl or Shift + click", u"pick several types"),
@@ -72,8 +88,8 @@ SHORTCUTS = (
 
 _HINTS = {
     "library": u"Type to search  ·  / this model  ·  Enter load + place  ·  Esc clear",
-    "model": u"Type to search  ·  Enter place  ·  Esc back to libraries",
-    "model_search": u"Enter place  ·  Esc clear  ·  Esc again back to libraries",
+    "model": u"Type to search  ·  / back to libraries  ·  Enter place",
+    "model_search": u"Enter place  ·  / back to libraries  ·  Esc clear",
 }
 
 
@@ -86,12 +102,3 @@ def hint(context):
 def shortcut_list():
     """Every shortcut, one per line, for the "?" tooltip."""
     return u"\n".join(u"{0}: {1}".format(k, v) for k, v in SHORTCUTS)
-
-
-def esc_action(has_text, model_mode):
-    """What Esc does: "clear" the search, "leave" this-model mode, or None."""
-    if has_text:
-        return "clear"
-    if model_mode:
-        return "leave"
-    return None

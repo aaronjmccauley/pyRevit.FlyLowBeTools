@@ -4,7 +4,7 @@ family libraries with thumbnails, then load only the types you need, place
 them, or drag them straight into a view.
 
 Click: open the browser (or bring it to the front if it is already open).
-"This model" (the toggle by the search box, or type "/" first): browse the
+"This model" (the toggle by the search box, or the "/" key): browse the
 families already loaded in the active model instead, and place them.
 Shift-click: settings (library folders, skipped folders, indexes, theme).
 
@@ -13,12 +13,12 @@ to this file. When you bump VERSION below, bump it there too.
 
 pyRevit pushbutton script (IronPython 2.7, the pyRevit default) plus two
 pure-Python helpers, unit-tested: valet_folders.py (folder-skipping rules)
-and valet_model.py ("This model" mode: "/" prefix, type labels, key hints).
+and valet_model.py ("This model" mode: "/" key, type labels, key hints).
 Nothing is installed. Per-library indexes and thumbnails are cached in
 %APPDATA%\\ValetLite.
 """
 __title__ = "Valet\nLite"
-VERSION = "2.4.0"
+VERSION = "2.4.1"
 __persistentengine__ = True   # the window stays open, so the engine must stay alive
 
 import os
@@ -28,6 +28,7 @@ import struct
 import hashlib
 import threading
 import collections
+import time
 
 import clr
 clr.AddReference("PresentationCore")
@@ -799,14 +800,26 @@ class TypeDropHandler(UI.IDropHandler):
 
 class ValetEventHandler(UI.IExternalEventHandler):
     """Runs queued jobs inside Revit's API context. The window queues a job
-    and raises the event; Revit calls Execute when it is ready."""
+    and raises the event; Revit calls Execute when it is ready.
+
+    Revit runs no add-in code while you edit a group (or sketch, or another
+    edit mode), so jobs wait until you finish. Each job is (job, queued at,
+    max age): reads have no max age and run late, but a place or select
+    request that's too old is dropped, so nothing starts placing by surprise
+    when you finish the group."""
     def __init__(self, window):
         self.window = window
         self.jobs = []
 
     def Execute(self, uiapp):
         jobs, self.jobs = self.jobs, []
-        for job in jobs:
+        self.window.revit_answered()
+        now = time.time()
+        for job, queued_at, max_age in jobs:
+            if vm.is_stale(queued_at, now, max_age):
+                self.window.set_action_status(
+                    u"Skipped a request made while Revit was busy. Try it again now.")
+                continue
             try:
                 job(uiapp)
             except Exception as ex:
@@ -1392,7 +1405,7 @@ MAIN_XAML = """
       <ComboBox x:Name="cat_cb" DockPanel.Dock="Right" Width="200" Margin="6,0,0,0" SelectionChanged="filter_changed"/>
       <ToggleButton x:Name="model_tg" DockPanel.Dock="Right" Content="This model" Width="90" Margin="6,0,0,0"
                     Style="{StaticResource ModeToggle}" Click="model_toggle_click"
-                    ToolTip="Browse the families already loaded in the active model instead of your libraries. Shortcut: type / first in the search box."/>
+                    ToolTip="Browse the families already loaded in the active model instead of your libraries. Shortcut: / (keeps the search)."/>
       <TextBlock Text="Search:" VerticalAlignment="Center" Margin="0,0,6,0"/>
       <Grid>
         <TextBox x:Name="search_tb" TextChanged="search_changed" KeyDown="search_keydown"
@@ -1536,6 +1549,9 @@ class ValetWindow(forms.WPFWindow):
         self.size_timer = DispatcherTimer()   # re-decode thumbnails once the slider settles
         self.size_timer.Interval = TimeSpan.FromMilliseconds(350)
         self.size_timer.Tick += self._size_settled
+        self.busy_timer = DispatcherTimer()   # Revit not answering (editing a group)
+        self.busy_timer.Interval = TimeSpan.FromSeconds(vm.BUSY_AFTER_S)
+        self.busy_timer.Tick += self._busy_tick
         self.loader.decode_width = self.tile_size
         self.size_sl.Value = self.tile_size
         self.Closed += self._on_closed
@@ -1564,9 +1580,26 @@ class ValetWindow(forms.WPFWindow):
         except Exception:
             pass
 
-    def run_in_revit(self, job):
-        self.handler.jobs.append(job)
+    def run_in_revit(self, job, max_age=None):
+        """Queue job(uiapp) for Revit's API context. max_age (seconds): drop
+        it if Revit can't run it by then (place and select; see
+        ValetEventHandler)."""
+        self.handler.jobs.append((job, time.time(), max_age))
         self.ext_event.Raise()
+        if not self.busy_timer.IsEnabled:
+            self.busy_timer.Start()
+
+    def _busy_tick(self, sender, args):
+        """Revit hasn't run the queued jobs yet: most likely a group is being
+        edited. Say so instead of showing an empty list."""
+        self.busy_timer.Stop()
+        if self.handler.jobs:
+            self.set_action_status(vm.BUSY_TEXT)
+
+    def revit_answered(self):
+        self.busy_timer.Stop()
+        if self.action_status == vm.BUSY_TEXT:
+            self.set_action_status(u"")
 
     # libraries / data --------------------------------------------------
     def load_libraries(self):
@@ -1723,14 +1756,6 @@ class ValetWindow(forms.WPFWindow):
 
     # events: search + filters ---------------------------------------------
     def search_changed(self, sender, args):
-        switch, rest = vm.take_mode_prefix(self.search_tb.Text)
-        if switch and self._ready:
-            # "/" first: browse this model. The "/" isn't part of the search.
-            self.search_tb.Text = rest            # fires search_changed again
-            self.search_tb.CaretIndex = len(rest)
-            if not self.model_mode:
-                self.set_model_mode(True)
-            return
         self.search_hint.Visibility = Visibility.Collapsed if self.search_tb.Text else Visibility.Visible
         self._update_hint()
         if self._ready:
@@ -1786,6 +1811,14 @@ class ValetWindow(forms.WPFWindow):
         text = args.Text
         if not text or ord(text[0]) < 32:   # Enter, Esc, Backspace, Tab...
             return
+        if vm.is_mode_key(text):
+            # "/" switches between the libraries and this model, from anywhere
+            # (search box included). It's never typed, so the search stays.
+            self.set_model_mode(not self.model_mode)
+            self.search_tb.Focus()
+            self.search_tb.CaretIndex = len(self.search_tb.Text or u"")
+            args.Handled = True
+            return
         if isinstance(Keyboard.FocusedElement, TextBox):
             return
         self.search_tb.Focus()
@@ -1794,19 +1827,11 @@ class ValetWindow(forms.WPFWindow):
         args.Handled = True
 
     def _window_keydown(self, sender, args):
-        """Esc anywhere clears the search; with the search empty, Esc leaves
-        "This model" and goes back to the libraries."""
-        if args.Key != Key.Escape:
-            return
-        action = vm.esc_action(bool(self.search_tb.Text), self.model_mode)
-        if action == "clear":
+        """Esc anywhere clears the search."""
+        if args.Key == Key.Escape and self.search_tb.Text:
             self.search_tb.Text = ""
-        elif action == "leave":
-            self.set_model_mode(False)
-        else:
-            return
-        self.search_tb.Focus()
-        args.Handled = True
+            self.search_tb.Focus()
+            args.Handled = True
 
     def search_keydown(self, sender, args):
         if args.Key == Key.Escape:
@@ -1958,11 +1983,12 @@ class ValetWindow(forms.WPFWindow):
         self.reveal_btn.Content = u"Select placed" if on else u"Show in folder"
         self.reveal_btn.ToolTip = (u"Select every placed instance of the picked types (all types if none are picked)"
                                    if on else u"Open the family's folder in Explorer")
-        self.search_hint.Text = (u"Searching this model  ·  Esc to go back" if on
+        self.search_hint.Text = (u"Searching this model  ·  / to go back" if on
                                  else u"Type anywhere to search  ·  / for this model")
         self._update_hint()
         if on:
-            self.model_items = []
+            # the last list read stays up until Revit answers (it can't while
+            # a group is being edited)
             self.refresh_model()
         self._refresh_categories()
         self.apply_filter(False)
@@ -2078,18 +2104,18 @@ class ValetWindow(forms.WPFWindow):
             it, types, use_cat = sel
             self.set_action_status(u"Loading {}...".format(it.name))
             rec = it.rec
-            self.run_in_revit(lambda uiapp: self._job(uiapp, rec, types, use_cat, False))
+            self.run_in_revit(lambda uiapp: self._job(uiapp, rec, types, use_cat, False), vm.ACTION_MAX_AGE_S)
 
     def place_click(self, sender, args):
         sel = self._selection()
         if sel and sel[0].rec.get("model"):
             rec, types = sel[0].rec, sel[1]
-            self.run_in_revit(lambda uiapp: self._place_model(uiapp, rec, types))
+            self.run_in_revit(lambda uiapp: self._place_model(uiapp, rec, types), vm.ACTION_MAX_AGE_S)
         elif sel:
             it, types, use_cat = sel
             self.set_action_status(u"Loading {}...".format(it.name))
             rec = it.rec
-            self.run_in_revit(lambda uiapp: self._job(uiapp, rec, types, use_cat, True))
+            self.run_in_revit(lambda uiapp: self._job(uiapp, rec, types, use_cat, True), vm.ACTION_MAX_AGE_S)
 
     def _job(self, uiapp, rec, types, use_cat, place):   # runs in Revit API context
         uidoc = uiapp.ActiveUIDocument
@@ -2159,7 +2185,7 @@ class ValetWindow(forms.WPFWindow):
     def reveal_click(self, sender, args):
         if self.selected is not None and self.selected.rec.get("model"):
             rec, types = self.selected.rec, self._picked_types()
-            self.run_in_revit(lambda uiapp: self._select_placed(uiapp, rec, types))
+            self.run_in_revit(lambda uiapp: self._select_placed(uiapp, rec, types), vm.ACTION_MAX_AGE_S)
         elif self.selected is not None:
             Process.Start("explorer.exe", u'/select,"{}"'.format(self.selected.rec["path"]))
 
@@ -2196,6 +2222,7 @@ class ValetWindow(forms.WPFWindow):
         self._closed = True
         self.timer.Stop()
         self.size_timer.Stop()
+        self.busy_timer.Stop()
         self.loader.stop()
         if self.scanner:
             self.scanner.stop()   # it saves its progress before exiting
