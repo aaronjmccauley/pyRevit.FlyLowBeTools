@@ -7,11 +7,14 @@ the model, so the preview can be rebuilt on every keystroke.
 
 Item dict (from the Revit collector, or tests):
     id        element id (number)
-    kind      "view" | "legend" | "schedule" | "sheet"
+    kind      "view" | "legend" | "schedule" | "sheet" | "model_group" |
+              "detail_group" (and, as children of a model group only,
+              "attached_group" | "nested_group")
     group     uniqueness group for the name: views must be unique within
               their view type ("FloorPlan"), legends within legends,
-              schedules within schedules. None for sheets (sheet names
-              may repeat; sheet numbers may not).
+              schedules within schedules, group types within their kind
+              ("ModelGroup", "DetailGroup", "AttachedDetailGroup"). None
+              for sheets (sheet names may repeat; sheet numbers may not).
     name      current name (the sheet name, for sheets)
     number    current sheet number (sheets only)
     tokens    {"level": ..., "template": ..., "number": ..., "sheetname": ...}
@@ -20,6 +23,15 @@ Item dict (from the Revit collector, or tests):
     owned     who owns it in a workshared model, or None
     placed    sheets only: item dicts for the views placed on the sheet
               (legends left out: a duplicated sheet shows the same legend)
+    attached  model groups only: item dicts for its attached detail groups,
+              renamed (or copied) along with it
+    nested    model groups only: item dicts for the group types placed
+              directly inside it, copied only with settings "group_nested"
+    nested_unknown  True if the group isn't placed anywhere, so its
+              nested groups couldn't be read
+    swap      groups only: how many placed instances were selected, which
+              settings "group_swap" moves to the first copy
+    can_copy  groups only: False if Revit says the type can't be copied
 
 existing: {"names": {group: set of lower-cased names}, "numbers": set}
 holds every name and sheet number in the model, originals included.
@@ -29,6 +41,8 @@ from flylow_rename import sheetnum
 
 VIEW_OPTIONS = ("duplicate", "detailing", "dependent")
 SHEET_VIEW_OPTIONS = ("none",) + VIEW_OPTIONS
+GROUP_KINDS = ("model_group", "detail_group")
+GROUP_PART_KINDS = ("attached_group", "nested_group")
 
 OPTION_LABELS = {
     "duplicate": u"Duplicate",
@@ -36,6 +50,8 @@ OPTION_LABELS = {
     "dependent": u"As Dependent",
     "none": u"Sheet only",
     "rename": u"Rename",
+    "type": u"New type",
+    "with_group": u"With the group",
 }
 
 # Characters Revit refuses in view and sheet names and numbers.
@@ -150,7 +166,8 @@ def _set_status(row, status, message=None):
 def main_group(settings):
     """The rule group every row uses unless it's moved to another group."""
     return {"name": u"Main", "rules": settings["rules"],
-            "sheet_views_same": settings.get("sheet_views_same", True)}
+            "sheet_views_same": settings.get("sheet_views_same", True),
+            "group_parts_same": settings.get("group_parts_same", True)}
 
 
 def group_sheet_view_rules(group):
@@ -160,6 +177,27 @@ def group_sheet_view_rules(group):
         return R.make_rules(suffix=rules["sheet_name"].get("suffix", u""),
                             strip_copy=True)
     return rules["sheet_views"]
+
+
+def group_part_rules(group):
+    """Rules for attached and nested groups, for one rule group. By
+    default they get the same suffix as the group type rules."""
+    rules = group["rules"]
+    if group.get("group_parts_same", True):
+        return R.make_rules(suffix=rules["groups"].get("suffix", u""),
+                            strip_copy=True)
+    return rules["group_parts"]
+
+
+def _freed(items):
+    """(uniqueness group, name) of every item a rename gives up, attached
+    detail groups included."""
+    freed = []
+    for item in items:
+        for each in [item] + list(item.get("attached") or ()):
+            if each.get("group"):
+                freed.append((each["group"], each["name"]))
+    return freed
 
 
 def sheet_view_rules(settings):
@@ -220,9 +258,7 @@ def build(items, settings, existing, overrides=None, fix=False,
         return index
 
     if rename_only:
-        taken = _Taken(existing,
-                       [(i.get("group"), i["name"]) for i in items
-                        if i.get("group")],
+        taken = _Taken(existing, _freed(items),
                        [i["number"] for i in items if i["kind"] == "sheet"])
     else:
         taken = _Taken(existing)
@@ -241,6 +277,10 @@ def build(items, settings, existing, overrides=None, fix=False,
                 rows.extend(_sheet(row, item, settings, all_groups, count,
                                    taken, number_mode, rename_only,
                                    group_of, manual))
+            elif item["kind"] in GROUP_KINDS:
+                rows.extend(_group_type(row, item, settings, all_groups,
+                                        count, rename_only, group_of,
+                                        manual))
             else:
                 _view(row, item, all_groups[row["rule_group"]]["rules"]
                       ["views"], count, rename_only, overrides.get(key)
@@ -360,6 +400,61 @@ def _sheet(row, item, settings, all_groups, count, taken, number_mode,
     return children
 
 
+def _rename_status(row, item, new):
+    row["option"] = OPTION_LABELS["rename"]
+    if item.get("owned"):
+        _set_status(row, "owned", u"Owned by {0}".format(item["owned"]))
+    if new == item["name"]:
+        _set_status(row, "unchanged", u"Name doesn't change")
+
+
+def _group_type(row, item, settings, all_groups, count, rename_only,
+                group_of, manual):
+    """A model or detail group type, plus rows for its attached detail
+    groups and (when copying nested groups) its nested group types."""
+    group = all_groups[row["rule_group"]]
+    new = _name_from(row, group["rules"]["groups"], item["name"],
+                     _lookup(item), count, manual)
+    nested = []
+    if rename_only:
+        _rename_status(row, item, new)
+    else:
+        row["option_key"] = "type"
+        row["option"] = OPTION_LABELS["type"]
+        swap = item.get("swap") or 0
+        if settings.get("group_swap") and swap and row["copy"] == 1:
+            row["option"] += u" \u00B7 swap {0} placed".format(swap)
+        if item.get("can_copy") is False:
+            _set_status(row, "skipped", u"Revit can't copy this group type")
+        if settings.get("group_nested") and item["kind"] == "model_group":
+            nested = list(item.get("nested") or ())
+            if item.get("nested_unknown"):
+                row["messages"].append(
+                    u"Not placed anywhere, so its nested groups can't be "
+                    u"read; they stay shared with the original")
+
+    children = []
+    parts = [(a, "a") for a in item.get("attached") or ()]
+    parts += [(n, "n") for n in nested]
+    for part, tag in parts:
+        key = u"{0}:{1}{2}".format(row["key"], tag, part["id"])
+        child = _row(key, part, row["copy"], parent=row["key"])
+        child["rule_group"] = group_of(key, row["key"])
+        rules = group_part_rules(all_groups[child["rule_group"]])
+        child_new = _name_from(child, rules, part["name"],
+                               _lookup(part, {"group": new}), count, manual)
+        if rename_only:
+            _rename_status(child, part, child_new)
+        else:
+            option = "with_group" if tag == "a" else "type"
+            child["option_key"] = option
+            child["option"] = OPTION_LABELS[option]
+            if row["status"] == "skipped":
+                _set_status(child, "skipped", u"Its group isn't copied")
+        children.append(child)
+    return children
+
+
 def _names_to_check(rows):
     return [r for r in rows if r.get("group") and r["new_name"]
             and r["status"] not in ("skipped", "owned", "unchanged")]
@@ -396,7 +491,10 @@ def _flag_clashes(rows, taken, fix):
 
 
 def _noun(kind):
-    return {"legend": u"legend", "schedule": u"schedule"}.get(kind, u"view")
+    return {"legend": u"legend", "schedule": u"schedule",
+            "model_group": u"model group", "nested_group": u"model group",
+            "detail_group": u"detail group",
+            "attached_group": u"attached detail group"}.get(kind, u"view")
 
 
 def summary(rows):
@@ -413,8 +511,7 @@ def summary(rows):
 def swap_needed(rows, items):
     """True if a rename gives one item another batch item's current name,
     so names must go through a temporary value first."""
-    current = set((i.get("group"), i["name"].lower()) for i in items
-                  if i.get("group"))
+    current = set((g, n.lower()) for g, n in _freed(items))
     numbers = set(i["number"].lower() for i in items if i["kind"] == "sheet")
     for row in rows:
         if row["status"] != "ok":

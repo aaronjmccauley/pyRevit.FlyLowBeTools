@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
 """Read the model: which items can be duplicated or renamed. IronPython only.
 
-Turns views and sheets into the plain item dicts that flylow_rename.plan
+Turns views, sheets and group types into the plain item dicts that flylow_rename.plan
 works on (see its module docstring). Expensive details (placed views,
 parameter values, owners) are read only for the items the user ticks, and
 cached.
 """
 from Autodesk.Revit.DB import (
-    BuiltInParameter, CheckoutStatus, ElementId, FilteredElementCollector,
-    View, ViewDuplicateOption, ViewSchedule, ViewSheet, ViewType, Viewport,
+    BuiltInCategory, BuiltInParameter, CheckoutStatus, ElementId,
+    FilteredElementCollector, Group, GroupType, View, ViewDuplicateOption, ViewSchedule, ViewSheet, ViewType, Viewport,
     WorksharingUtils,
 )
 
@@ -26,7 +26,22 @@ _SKIP_TYPES = set(["ProjectBrowser", "SystemBrowser", "Internal", "Undefined",
                    "PanelSchedule", "SystemsAnalysisReport"])
 
 KIND_LABELS = {"view": u"View", "legend": u"Legend", "schedule": u"Schedule",
-               "sheet": u"Sheet"}
+               "sheet": u"Sheet", "model_group": u"Model group",
+               "detail_group": u"Detail group",
+               "attached_group": u"Attached detail group",
+               "nested_group": u"Nested group"}
+
+# Group kind -> uniqueness group for its type names (see plan docstring).
+GROUP_NAME_KEYS = {"model_group": "ModelGroup", "nested_group": "ModelGroup",
+                   "detail_group": "DetailGroup",
+                   "attached_group": "AttachedDetailGroup"}
+
+# Group type category -> kind.
+_GROUP_CATEGORIES = (
+    (BuiltInCategory.OST_IOSModelGroups, "model_group"),
+    (BuiltInCategory.OST_IOSDetailGroups, "detail_group"),
+    (BuiltInCategory.OST_IOSAttachedDetailGroups, "attached_group"),
+)
 
 
 def eid_value(element_id):
@@ -85,6 +100,18 @@ def _kind(view):
     return "view"
 
 
+def _group_kind(group_type):
+    """'model_group' | 'detail_group' | 'attached_group', or None."""
+    category = group_type.Category
+    if category is None:
+        return None
+    value = eid_value(category.Id)
+    for built_in, kind in _GROUP_CATEGORIES:
+        if value == int(built_in):
+            return kind
+    return None
+
+
 def _group(view, kind):
     if kind == "sheet":
         return None
@@ -105,8 +132,12 @@ class Collector(object):
         self._placed = {}
         self._details_done = set()
         self._owners = {}
+        self._selected_groups = {}   # group type id -> placed instance ids
+        self.top_ids = set()         # ids listed in the Items list
         for view in FilteredElementCollector(doc).OfClass(View):
             self._add(view)
+        for group_type in FilteredElementCollector(doc).OfClass(GroupType):
+            self._add_group(group_type)
         self.items.sort(key=lambda i: (i["sort"], i["display"].lower()))
 
     # ----- reading ----------------------------------------------------------
@@ -127,8 +158,89 @@ class Collector(object):
         if kind is None:
             return
         item = self._item(view, kind, group)
+        self._list(item)
+
+    def _list(self, item):
         self.items.append(item)
         self.by_id[item["id"]] = item
+        self.top_ids.add(item["id"])
+
+    def _add_group(self, group_type):
+        try:
+            kind = _group_kind(group_type)
+            name = group_type.Name
+        except Exception:
+            return
+        if kind is None:
+            return
+        self._names.setdefault(GROUP_NAME_KEYS[kind], set()).add(name)
+        if kind != "attached_group":   # those show under their model group
+            self._list(self._group_item(group_type, kind))
+
+    def _group_item(self, group_type, kind):
+        name = group_type.Name
+        try:
+            can_copy = bool(group_type.CanBeCopied)
+        except Exception:
+            can_copy = True
+        return {
+            "id": eid_value(group_type.Id), "kind": kind,
+            "group": GROUP_NAME_KEYS[kind], "name": name, "tokens": {},
+            "params": None, "allowed": (), "owned": None, "display": name,
+            "type_label": KIND_LABELS[kind],
+            "sort": {"model_group": 4, "detail_group": 5}.get(kind, 6),
+            "can_copy": can_copy, "swap": 0,
+        }
+
+    def group_parts(self, item):
+        """Fill in a group item's attached detail groups, nested group
+        types and selected instance count (once per item)."""
+        if item.get("parts_read"):
+            return item
+        item["parts_read"] = True
+        item["attached"], item["nested"] = [], []
+        item["nested_unknown"] = False
+        item["swap"] = len(self._selected_groups.get(item["id"], ()))
+        group_type = self.element(item["id"])
+        if item["kind"] != "model_group" or group_type is None:
+            return item
+        try:
+            attached_ids = list(
+                group_type.GetAvailableAttachedDetailGroupTypeIds())
+        except Exception:
+            attached_ids = []
+        for attached_id in attached_ids:
+            attached = self.doc.GetElement(attached_id)
+            if attached is None:
+                continue
+            child = self._group_item(attached, "attached_group")
+            child["params"] = _ParamLookup(attached)
+            self.by_id[child["id"]] = child   # rename-only looks it up
+            item["attached"].append(child)
+        item["attached"].sort(key=lambda c: c["name"].lower())
+        instances = [g for g in group_type.Groups]
+        if not instances:
+            item["nested_unknown"] = True
+            return item
+        seen = set()
+        for member_id in instances[0].GetMemberIds():
+            member = self.doc.GetElement(member_id)
+            if not isinstance(member, Group):
+                continue
+            nested_type = member.GroupType
+            nested_id = eid_value(nested_type.Id)
+            if nested_id in seen:
+                continue
+            seen.add(nested_id)
+            child = self._group_item(nested_type, "nested_group")
+            child["params"] = _ParamLookup(nested_type)
+            item["nested"].append(child)
+        item["nested"].sort(key=lambda c: c["name"].lower())
+        return item
+
+    def selected_instances(self, type_id):
+        """Placed groups of this type that were selected at the start."""
+        return list(self._selected_groups.get(type_id, ()))
 
     def _item(self, view, kind, group):
         item = {
@@ -168,6 +280,9 @@ class Collector(object):
         self._details_done.add(item["id"])
         view = self.element(item["id"])
         if view is None:
+            return item
+        if item["kind"] in plan.GROUP_KINDS + plan.GROUP_PART_KINDS:
+            item["params"] = _ParamLookup(view)
             return item
         tokens = item["tokens"]
         if item["kind"] == "sheet":
@@ -238,14 +353,26 @@ class Collector(object):
 
     def ids_from_selection(self, uidoc):
         """Ids of eligible items selected in the Project Browser (or
-        viewports selected on a sheet, which tick their views)."""
+        viewports selected on a sheet, which tick their views, or groups
+        placed in the model, which tick their type and can be swapped to
+        the copy). An attached detail group ticks its model group."""
         ids = []
         for eid in uidoc.Selection.GetElementIds():
             element = self.doc.GetElement(eid)
             if isinstance(element, Viewport):
                 eid = element.ViewId
+            elif isinstance(element, Group):
+                if element.IsAttached:
+                    element = self.doc.GetElement(element.AttachedParentId)
+                    if not isinstance(element, Group):
+                        continue
+                else:
+                    self._selected_groups.setdefault(
+                        eid_value(element.GroupType.Id), []).append(
+                            eid_value(element.Id))
+                eid = element.GroupType.Id
             value = eid_value(eid)
-            if value in self.by_id and value not in ids:
+            if value in self.top_ids and value not in ids:
                 ids.append(value)
         return ids
 

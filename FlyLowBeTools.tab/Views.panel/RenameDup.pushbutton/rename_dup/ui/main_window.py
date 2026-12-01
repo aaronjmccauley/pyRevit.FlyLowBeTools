@@ -22,7 +22,7 @@ from System.Windows.Threading import DispatcherPriority, DispatcherTimer
 
 from pyrevit import forms, script
 
-from flylow_rename import plan, rules as R, settings as S
+from flylow_rename import hints, plan, rules as R, settings as S
 from flylow_ui import theme
 from rename_dup import APP_NAME, __version__
 
@@ -36,7 +36,19 @@ STATUS_TEXT = {
 
 # Rule-set tab -> radio button name
 TABS = (("views", "TabViews"), ("sheet_number", "TabNumber"),
-        ("sheet_name", "TabName"), ("sheet_views", "TabPlaced"))
+        ("sheet_name", "TabName"), ("sheet_views", "TabPlaced"),
+        ("groups", "TabGroupTypes"), ("group_parts", "TabGroupParts"))
+
+# Rule sets whose rules can follow their parent's suffix: rule set ->
+# (setting / rule-group key, label for the checkbox)
+SAME = {
+    "sheet_views": ("sheet_views_same",
+                    u"Use the same suffix as the sheet name"),
+    "group_parts": ("group_parts_same",
+                    u"Use the same suffix as the group type"),
+}
+
+VIEW_KINDS = set(["view", "legend", "schedule"])
 
 REFRESH_MS = 120
 
@@ -103,7 +115,8 @@ class MainWindow(forms.WPFWindow):
         self.last_box = self.PatternBox
         # Rule groups for this session. Group 0 (Main) lives in
         # self.settings and is remembered; extra groups are not.
-        self.groups = []          # [{"name", "rules", "sheet_views_same"}]
+        self.groups = []          # [{"name", "rules", "sheet_views_same",
+        #                             "group_parts_same"}]
         self.assign = {}          # preview row key -> group number
         self.manual = {}          # preview row key -> name typed by hand
         self.active_group = 0
@@ -154,6 +167,10 @@ class MainWindow(forms.WPFWindow):
                      "SheetDetail"):
             getattr(self, name).Checked += self.on_changed
         self.SheetViews.SelectionChanged += self.on_changed
+        for name in ("GroupSwap", "GroupNested"):
+            box = getattr(self, name)
+            box.Checked += self.on_changed
+            box.Unchecked += self.on_changed
         for _, name in TABS:
             getattr(self, name).Checked += self.on_tab
         for name in ("PrefixBox", "SuffixBox", "FindBox", "ReplaceBox",
@@ -197,6 +214,9 @@ class MainWindow(forms.WPFWindow):
         self.FixButton.Click += self.on_fix
         self.RunButton.Click += self.on_run
         self.CancelButton.Click += self.on_cancel
+        self.PreviewGotKeyboardFocus += self.on_focus
+        self.ShortcutHelp.ToolTip = hints.shortcut_list()
+        self._update_hint()
 
     # ----- settings <-> controls ----------------------------------------------
 
@@ -212,6 +232,8 @@ class MainWindow(forms.WPFWindow):
         _select_tag(self.SheetViews, s["sheet_views"])
         _select_tag(self.NumberMode, s["number_mode"])
         self.PlacedSame.IsChecked = s["sheet_views_same"]
+        self.GroupSwap.IsChecked = s["group_swap"]
+        self.GroupNested.IsChecked = s["group_nested"]
         self.CounterStart.Text = u"{0}".format(s["counter"]["start"])
         self.CounterStep.Text = u"{0}".format(s["counter"]["step"])
         self.CounterPad.Text = u"{0}".format(s["counter"]["pad"])
@@ -267,6 +289,8 @@ class MainWindow(forms.WPFWindow):
         s["sheet_views"] = _tag(self.SheetViews) or "none"
         s["sheet_detailing"] = bool(self.SheetDetail.IsChecked)
         s["number_mode"] = _tag(self.NumberMode) or "letter"
+        s["group_swap"] = bool(self.GroupSwap.IsChecked)
+        s["group_nested"] = bool(self.GroupNested.IsChecked)
         s["counter"] = {
             "start": self._read_int(self.CounterStart, 1, -999999, 999999),
             "step": self._read_int(self.CounterStep, 1, -9999, 9999),
@@ -286,17 +310,27 @@ class MainWindow(forms.WPFWindow):
             return plan.main_group(self.settings)
         return self.groups[index - 1]
 
+    def _same(self, group=None):
+        """True if the active rule set follows its parent's suffix."""
+        if self.active_rules not in SAME:
+            return False
+        group = group or self._group()
+        return group.get(SAME[self.active_rules][0], True)
+
     def _set_same(self, value):
+        if self.active_rules not in SAME:
+            return
+        key = SAME[self.active_rules][0]
         if self.active_group == 0:
-            self.settings["sheet_views_same"] = value
+            self.settings[key] = value
         else:
-            self.groups[self.active_group - 1]["sheet_views_same"] = value
+            self.groups[self.active_group - 1][key] = value
 
     def _store_fields(self):
         """Save the rule boxes into the active group's active rule set."""
         same = bool(self.PlacedSame.IsChecked)
         self._set_same(same)
-        if not (self.active_rules == "sheet_views" and same):
+        if not (self.active_rules in SAME and same):
             self._group()["rules"][self.active_rules] = self._read_rules()
 
     def _switch_group(self, index, store=True):
@@ -306,7 +340,7 @@ class MainWindow(forms.WPFWindow):
         group = self._group()
         was = self.loading
         self.loading = True
-        self.PlacedSame.IsChecked = group["sheet_views_same"]
+        self.PlacedSame.IsChecked = self._same(group)
         self.GroupName.Text = group["name"] if index else u"Main"
         self.GroupName.IsEnabled = index > 0
         self.DeleteGroupButton.IsEnabled = index > 0
@@ -376,8 +410,14 @@ class MainWindow(forms.WPFWindow):
             if item["kind"] == "sheet":
                 item["placed"] = (self.collector.placed(item)
                                   if want_placed else [])
-            item["owned"] = (self.collector.owner(item)
-                             if s["mode"] == "rename" else None)
+            rename = s["mode"] == "rename"
+            item["owned"] = self.collector.owner(item) if rename else None
+            if item["kind"] in plan.GROUP_KINDS:
+                self.collector.group_parts(item)
+                for part in item["attached"]:
+                    self.collector.details(part)
+                    part["owned"] = (self.collector.owner(part) if rename
+                                     else None)
         return items
 
     def _set_checked(self, rows, value):
@@ -417,8 +457,10 @@ class MainWindow(forms.WPFWindow):
         self.items = items
         kinds = set(i["kind"] for i in items)
         duplicate = s["mode"] == "duplicate"
-        has_views = bool(kinds - set(["sheet"]))
+        has_views = bool(kinds & VIEW_KINDS)
         has_sheets = "sheet" in kinds
+        groups = [i for i in items if i["kind"] in plan.GROUP_KINDS]
+        models = [i for i in groups if i["kind"] == "model_group"]
 
         self._show(self.CopiesPanel, duplicate)
         self._show(self.OptionsSection, duplicate)
@@ -429,9 +471,23 @@ class MainWindow(forms.WPFWindow):
         self.SheetEmpty.IsEnabled = not views_copied
         if views_copied and self.SheetEmpty.IsChecked:
             self.SheetDetail.IsChecked = True
+        self._show(self.GroupOptions, bool(groups))
+        self._show(self.GroupNested, bool(models))
+        can_swap = any(i.get("swap") for i in groups)
+        self.GroupSwap.IsEnabled = can_swap
+        self.GroupSwap.ToolTip = (
+            u"Switch the groups you selected in the model before opening "
+            u"Rename&Dup to the new type (the first copy, if you make "
+            u"several)." if can_swap else
+            u"Select placed groups in the model before opening Rename&Dup "
+            u"to swap them to the new type.")
         self._show(self.OverridePanel, duplicate and has_views)
+        parts = any(i.get("attached") for i in models) or (
+            duplicate and s["group_nested"]
+            and any(i.get("nested") for i in models))
         self._update_tabs(has_views or not items, has_sheets,
-                          has_sheets and duplicate and views_copied)
+                          has_sheets and duplicate and views_copied,
+                          bool(groups), parts)
 
         self._show(self.CounterPadPanel, s["counter"]["style"] == "number")
         self._show(self.CounterListPanel, s["counter"]["style"] == "list")
@@ -451,9 +507,10 @@ class MainWindow(forms.WPFWindow):
         element.Visibility = (Visibility.Visible if visible
                               else Visibility.Collapsed)
 
-    def _update_tabs(self, views, sheets, placed):
+    def _update_tabs(self, views, sheets, placed, groups, parts):
         shown = {"views": views, "sheet_number": sheets,
-                 "sheet_name": sheets, "sheet_views": placed}
+                 "sheet_name": sheets, "sheet_views": placed,
+                 "groups": groups, "group_parts": parts}
         for key, name in TABS:
             self._show(getattr(self, name), shown[key])
         if not shown[self.active_rules]:
@@ -462,20 +519,26 @@ class MainWindow(forms.WPFWindow):
                     getattr(self, name).IsChecked = True   # -> on_tab
                     break
         on_number = self.active_rules == "sheet_number"
-        on_placed = self.active_rules == "sheet_views"
+        on_same = self.active_rules in SAME
         self._show(self.NumberModePanel, on_number)
-        self._show(self.PlacedSamePanel, on_placed)
-        same = on_placed and self._group()["sheet_views_same"]
+        self._show(self.PlacedSamePanel, on_same)
+        if on_same:
+            self.PlacedSame.Content = SAME[self.active_rules][1]
+        same = self._same()
         self.RuleFields.IsEnabled = not same
         if same:
-            self._write_rules(plan.group_sheet_view_rules(self._group()))
+            follow = (plan.group_sheet_view_rules
+                      if self.active_rules == "sheet_views"
+                      else plan.group_part_rules)
+            self._write_rules(follow(self._group()))
 
     def _fill_preview(self, rows, items):
         labels = {}
         for item in items:
             labels[item["id"]] = item["type_label"]
-            for child in item.get("placed") or ():
-                labels[child["id"]] = child["type_label"]
+            for key in ("placed", "attached", "nested"):
+                for child in item.get(key) or ():
+                    labels[child["id"]] = child["type_label"]
         selected = set(r["Key"] for r in self.PreviewGrid.SelectedItems)
         was = self.loading
         self.loading = True     # selection changes below aren't the user's
@@ -507,9 +570,16 @@ class MainWindow(forms.WPFWindow):
         if counts["ok"]:
             parts.append(u"{0} to {1}".format(
                 top_ok, u"create" if duplicate else u"rename"))
-            placed = counts["ok"] - top_ok
+            children = [r for r in rows if r["status"] == "ok"
+                        and r["parent"]]
+            placed = len([r for r in children if r["kind"] in VIEW_KINDS])
             if placed:
                 parts.append(_plural(placed, u"placed view") + u" renamed")
+            with_groups = len(children) - placed
+            if with_groups:
+                parts.append(u"{0} with their groups".format(
+                    _plural(with_groups, u"attached or nested group",
+                            u"attached or nested groups")))
         for status, word in (("conflict", u"name clash"),
                              ("invalid", u"invalid name"),
                              ("skipped", u"skipped"),
@@ -552,6 +622,10 @@ class MainWindow(forms.WPFWindow):
         if not self.loading:
             self._store_fields()
         self.active_rules = new
+        was = self.loading
+        self.loading = True
+        self.PlacedSame.IsChecked = self._same()
+        self.loading = was
         self._write_rules(self._group()["rules"][new])
         self.schedule()
 
@@ -617,7 +691,7 @@ class MainWindow(forms.WPFWindow):
         by_key = dict((r["key"], r) for r in self.rows)
         for view_row in self.PreviewGrid.SelectedItems:
             row = by_key.get(view_row["Key"])
-            if row is None or row["parent"] or row["kind"] == "sheet":
+            if row is None or row["parent"] or row["kind"] not in VIEW_KINDS:
                 continue
             if option:
                 self.overrides[row["key"]] = option
@@ -654,6 +728,7 @@ class MainWindow(forms.WPFWindow):
             "name": u"Group {0}".format(len(self.groups) + 2),
             "rules": copy.deepcopy(current["rules"]),
             "sheet_views_same": current["sheet_views_same"],
+            "group_parts_same": current.get("group_parts_same", True),
         })
         index = len(self.groups)
         for key in keys:
@@ -718,9 +793,11 @@ class MainWindow(forms.WPFWindow):
                                          u"their own, put them in a group.")
             return
         self.editing = True
+        self._update_hint()
 
     def on_end_edit(self, sender, args):
         self.editing = False
+        self._update_hint()
         if args.EditAction != DataGridEditAction.Commit:
             return
         key = args.Row.Item["Key"]
@@ -749,3 +826,21 @@ class MainWindow(forms.WPFWindow):
 
     def on_cancel(self, sender, args):
         self.Close()
+
+    # ----- keyboard hint ------------------------------------------------------
+
+    def _update_hint(self):
+        if self.editing:
+            context = "editing"
+        elif self.ItemsGrid.IsKeyboardFocusWithin:
+            context = "items"
+        elif self.PreviewGrid.IsKeyboardFocusWithin:
+            context = "preview"
+        else:
+            context = None
+        self.HintText.Text = hints.hint(context)
+
+    def on_focus(self, sender, args):
+        # Runs before focus moves: update once the new element has it.
+        self.Dispatcher.BeginInvoke(DispatcherPriority.Background,
+                                    Action(self._update_hint))
