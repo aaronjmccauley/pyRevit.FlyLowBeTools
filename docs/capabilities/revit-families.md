@@ -27,3 +27,10 @@ Status and source rules: see [README.md](README.md).
 | `FilteredElementCollector(doc).OfClass(Family)` lists loaded families; `Family.IsInPlace` marks in-place families, `GetFamilySymbolIds()` gives the types. | Inferred (Valet Lite and general use) | | 2026-12-01 |
 | `doc.GetElement(uniqueId)` finds an element by its UniqueId string. | Untested | | 2026-12-01 |
 | `uidoc.Selection.SetElementIds(ICollection<ElementId>)` replaces the selection in the active view. | Untested | | 2026-12-01 |
+
+## 4. Edit modes
+
+| Claim | Status | Source | Checked |
+| --- | --- | --- | --- |
+| Revit runs no external code, external commands included, while in group edit mode or almost any other edit mode. | Verified (Autodesk Developer Advocacy reply on the forum) | [Revit API Forum: How to enable buttons in Group Edit mode](https://forums.autodesk.com/t5/revit-api-forum/how-to-enable-buttons-in-group-edit-mode/m-p/11710053) (Community, Autodesk staff answer) | 2026-12-01 |
+| `IExternalEventHandler` jobs and the Idling event don't fire in group or assembly edit mode; they wait until the edit ends. | Inferred (a third-party developer's test in the same thread, and Valet Lite 2.4.0 listing nothing during a group edit, 2026-12-01) | Same thread; [assembly edit thread](https://forums.autodesk.com/t5/revit-api-forum/is-it-possible-to-run-an-api-in-revit-while-in-assembly-editing/m-p/12833493) (Community) | 2026-12-01 |
