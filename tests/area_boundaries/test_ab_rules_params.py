@@ -5,7 +5,14 @@ from flylow_areas.geometry import Seg
 
 def test_defaults_match_spec():
     assert R.DEFAULTS == {"exterior": "exterior_face",
-                          "interior": "centerline"}
+                          "interior": "centerline", "tag": True}
+
+
+def test_tag_choice_is_remembered():
+    saved = R.remember({}, u"Gross", {"exterior": "centerline",
+                                      "interior": "centerline", "tag": False})
+    assert R.for_scheme(R.load(R.dump(saved)), u"Gross")["tag"] is False
+    assert R.clean({"tag": "yes"})["tag"] is True
 
 
 def test_offsets_from_finish_face():
@@ -66,6 +73,8 @@ def test_summary_mentions_counts_and_undo():
                                      "lines_skipped": 3, "failed": 1}))
     assert u"2 areas" in text and u"9 boundary lines" in text
     assert u"didn't work" in text and u"Ctrl+Z" in text
+    tagged = u"\n".join(hints.summary({"areas": 3, "tags": 3}))
+    assert u"3 areas, 3 tagged" in tagged
 
 
 def test_shared_centerline_is_drawn_once():

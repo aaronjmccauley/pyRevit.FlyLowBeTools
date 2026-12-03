@@ -62,13 +62,23 @@ def _place_all(run):
     spaces = run.read_spaces()
     if not spaces:
         return
+    # Every boundary first, then the areas: an area placed before its
+    # neighbours' lines exist can take over their spaces.
+    total = 2 * len(spaces)
     with forms.ProgressBar(title=u"Placing areas ({value} of {max_value})",
                            cancellable=True) as bar:
+        ready = []
         for index, space in enumerate(spaces):
             if bar.cancelled:
-                break
-            run.place(space)
-            bar.update_progress(index + 1, len(spaces))
+                return
+            if run.draw(space):
+                ready.append(space)
+            bar.update_progress(index + 1, total)
+        for index, space in enumerate(ready):
+            if bar.cancelled:
+                return
+            run.fill(space)
+            bar.update_progress(len(spaces) + index + 1, total)
 
 
 def launch(uiapp, mode):
@@ -109,7 +119,8 @@ def launch(uiapp, mode):
     _save(cfg, window.saved)
 
     target = plans[window.scheme_key][1]
-    run = E.Engine(doc, target, window.rules, fields, window.values)
+    run = E.Engine(doc, target, window.rules, fields, window.values,
+                   crop_view=view)
     group = TransactionGroup(doc, u"{0}: {1}".format(
         APP_NAME, u"Place Areas" if mode == "click" else u"Place All"))
     group.Start()

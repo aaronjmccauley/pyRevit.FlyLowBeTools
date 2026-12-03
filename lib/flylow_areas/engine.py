@@ -127,6 +127,36 @@ def _wall_height(wall):
     return max(heights)
 
 
+def crop_polygon(view):
+    """The view's crop region as a list of plan points, or None when the
+    crop isn't on (then the whole level counts)."""
+    try:
+        if not view.CropBoxActive:
+            return None
+    except Exception:
+        return None
+    try:
+        shapes = view.GetCropRegionShapeManager().GetCropShape()
+        for loop in shapes:
+            pts = []
+            for curve in loop:
+                for p in list(curve.Tessellate())[:-1]:
+                    pts.append((p.X, p.Y))
+            if len(pts) >= 3:
+                return pts
+    except Exception:
+        pass
+    try:
+        box = view.CropBox
+        t = box.Transform
+        lo, hi = box.Min, box.Max
+        corners = [XYZ(lo.X, lo.Y, 0), XYZ(hi.X, lo.Y, 0),
+                   XYZ(hi.X, hi.Y, 0), XYZ(lo.X, hi.Y, 0)]
+        return [(p.X, p.Y) for p in (t.OfPoint(c) for c in corners)]
+    except Exception:
+        return None
+
+
 def view_phase(doc, view):
     pid = view.get_Parameter(BuiltInParameter.VIEW_PHASE).AsElementId()
     return doc.GetElement(pid)
@@ -297,6 +327,7 @@ class Space(object):
     def __init__(self, uv, loop):
         self.uv = uv
         self.loop = loop
+        self.closed = None      # the offset, re-closed boundary once drawn
         self.polygon = G.sample(loop)
         self.area = abs(G.polygon_area(self.polygon))
 
@@ -309,7 +340,8 @@ BOUNDING_CATEGORIES = (
 
 class Engine(object):
 
-    def __init__(self, doc, area_view, rules, fields, values):
+    def __init__(self, doc, area_view, rules, fields, values,
+                 crop_view=None):
         self.doc = doc
         self.view = area_view
         self.rules = R.clean(rules)
@@ -326,6 +358,8 @@ class Engine(object):
         self.spaces = None      # every Space on the level, read once
         self.option_note = None
         self.read_notes = []    # why a read found what it found
+        self.tag_ok = True
+        self.crop = crop_polygon(crop_view or area_view)
         self.existing = self._existing_lines()
 
     # -- setup
@@ -375,6 +409,7 @@ class Engine(object):
             options.SpatialElementBoundaryLocation = \
                 SpatialElementBoundaryLocation.Finish
             enclosed = 0
+            outside = 0
             for room in rooms:
                 try:
                     # Trust the boundary over Area: a room with a closed
@@ -387,10 +422,15 @@ class Engine(object):
                     self._note(u"Reading a room failed: {0}".format(err))
                     continue
                 if loop and abs(G.loop_area(loop)) > 1.0:
+                    if self.crop and not G.point_in_polygon(
+                            (point.X, point.Y), self.crop):
+                        outside += 1
+                        continue
                     spaces.append(Space(UV(point.X, point.Y), loop))
             self.read_notes.append(
-                u"Rooms read: {0} made, {1} with an area, {2} spaces."
-                .format(len(rooms), enclosed, len(spaces)))
+                u"Rooms read: {0} made, {1} with an area, {2} spaces in the "
+                u"view, {3} outside its crop.".format(
+                    len(rooms), enclosed, len(spaces), outside))
         finally:
             if t.HasStarted() and not t.HasEnded():
                 t.RollBack()
@@ -621,13 +661,20 @@ class Engine(object):
     # -- steps 2 and 3
 
     def place(self, space):
-        """Process one space. Returns a short status word for the caller."""
+        """Click mode: draw one space's boundary, then place its area."""
+        if self.draw(space):
+            self.fill(space)
+
+    def draw(self, space):
+        """Draw the area boundary lines one space needs. True when the
+        space has a boundary (new or already drawn) ready for an area."""
         if space is None:
             self.counts["not_enclosed"] += 1
-            return "not_enclosed"
+            return False
         loop = space.loop
         closed = G.offset_loop(loop, [s.tag or 0.0 for s in loop],
                                self.min_length)
+        space.closed = closed
         new = []
         skipped = 0
         drawn = list(self.existing)
@@ -637,49 +684,85 @@ class Engine(object):
                 skipped += 1
             new.extend(pieces)
             drawn.extend(pieces)
-        polygon = G.sample(closed)
-        existing_areas = self._areas_inside(polygon)
+        if not new:
+            self.counts["lines_skipped"] += skipped
+            return True
+        new = G.snap_ends(new, self.existing)
         self._ensure_sketch_plane()
-
-        t, quiet = transaction(self.doc, u"place area")
+        t, quiet = transaction(self.doc, u"area boundary")
         t.Start()
-        added_area = False
         try:
             for seg in new:
                 self.doc.Create.NewAreaBoundaryLine(
                     self.sketch_plane, to_curve(seg, self.z), self.view)
-            if new:
-                self.doc.Regenerate()
-            if not existing_areas:
-                area = self.doc.Create.NewArea(self.view, space.uv)
-                self.doc.Regenerate()
-                if area is not None and area.Area > 0:
-                    added_area = True
-                    for err in _write_params(area, self.fields, self.values):
-                        self.details.append(err)
-                elif area is not None:
-                    self.doc.Delete(area.Id)
         except Exception as err:
             t.RollBack()
-            self._failed(u"{0}".format(err), existing_areas)
-            return "failed"
+            self._failed(u"{0}".format(err), [])
+            return False
         if t.Commit() != TransactionStatus.Committed:
             self._failed(u"; ".join(quiet.errors) or u"Revit rolled it back",
-                         existing_areas)
-            return "failed"
+                         self._areas_inside(G.sample(closed)))
+            return False
         self.existing.extend(new)
         self.counts["lines"] += len(new)
         self.counts["lines_skipped"] += skipped
-        if added_area:
-            self.counts["areas"] += 1
-        elif existing_areas:
+        return True
+
+    def fill(self, space):
+        """Place an area (and tag) in a space whose boundary is drawn,
+        unless an area already sits inside it."""
+        polygon = G.sample(space.closed)
+        if self._areas_inside(polygon):
             self.counts["areas_existing"] += 1
+            return
+        t, quiet = transaction(self.doc, u"place area")
+        t.Start()
+        added = False
+        try:
+            area = self.doc.Create.NewArea(self.view, space.uv)
+            self.doc.Regenerate()
+            if area is not None and area.Area > 0:
+                added = True
+                for err in _write_params(area, self.fields, self.values):
+                    self._detail(err)
+                if self.rules.get("tag", True):
+                    self._tag(area, space.uv)
+            elif area is not None:
+                self.doc.Delete(area.Id)
+        except Exception as err:
+            t.RollBack()
+            self._failed(u"{0}".format(err), [])
+            return
+        if t.Commit() != TransactionStatus.Committed:
+            self._failed(u"; ".join(quiet.errors) or u"Revit rolled it back",
+                         [])
+            return
+        if added:
+            self.counts["areas"] += 1
+            if self.rules.get("tag", True) and self.tag_ok:
+                self.counts["tags"] = self.counts.get("tags", 0) + 1
         else:
             self.counts["not_enclosed"] += 1
-            self.details.append(
-                u"Lines drawn but no area fits at ({0:.2f}, {1:.2f}): the "
-                u"boundary may not close.".format(space.uv.U, space.uv.V))
-        return "placed" if added_area else "lines"
+            gaps = sum(len(G.uncovered(seg, self.existing,
+                                       min_length=self.min_length))
+                       for seg in space.closed)
+            self._detail(
+                u"No area fits at ({0:.2f}, {1:.2f}): Revit says the "
+                u"boundary isn't closed ({2} of its {3} edges not drawn)."
+                .format(space.uv.U, space.uv.V, gaps, len(space.closed)))
+
+    def _tag(self, area, uv):
+        try:
+            self.doc.Create.NewAreaTag(self.view, area, uv)
+            self.tag_ok = True
+        except Exception as err:
+            self.tag_ok = False
+            self._detail(u"Couldn't tag areas (is an area tag family "
+                         u"loaded?): {0}".format(err))
+
+    def _detail(self, text):
+        if text not in self.details:
+            self.details.append(text)
 
     def _areas_inside(self, polygon):
         """Existing areas of this plan whose location lies in the polygon."""
