@@ -134,5 +134,9 @@ def launch(uiapp, mode):
     lines = hints.summary(counts)
     if run.option_note:
         lines.insert(-1, run.option_note)
-    _alert(u"\n".join(lines), bool(counts["failed"]),
-           u"\n".join(run.details) if run.details else None)
+    if not run.spaces:
+        lines.insert(0, u"Found no enclosed spaces on this level; see "
+                        u"details.")
+    details = run.details + run.read_notes
+    _alert(u"\n".join(lines), bool(counts["failed"]) or not run.spaces,
+           u"\n".join(details) if details else None)

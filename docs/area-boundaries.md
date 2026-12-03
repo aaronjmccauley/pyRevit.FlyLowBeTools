@@ -2,7 +2,7 @@
 
 Place area boundary lines and areas from walls, so area plans stop being redrawn by hand. Click inside a space (or let it do every space on the level) and it draws a closed boundary on the face or centerline your rules pick, then places an area.
 
-Targets Revit 2025, pyRevit 6.4, IronPython 2.7, workshared models. Version 1.1.0. Design: the "Area Boundary Tool: pyRevit Spec" doc, including its Review notes.
+Targets Revit 2025, pyRevit 6.4, IronPython 2.7, workshared models. Version 1.1.1. Design: the "Area Boundary Tool: pyRevit Spec" doc, including its Review notes.
 
 ## Install
 
@@ -19,7 +19,7 @@ The code lives in the shared package `lib/flylow_areas`. After pulling an update
 2. Pick **Place Areas** or **Place All**. A window opens:
 
 ```
-┌ Area Boundaries  v1.1.0 ───────────────────────┐
+┌ Area Boundaries  v1.1.1 ───────────────────────┐
 │ Place Areas: after Run, click inside each ...  │
 │ ┌ Boundary rules ────────────────────────────┐ │
 │ │ Area scheme      [Rentable          ▾]     │ │
@@ -63,7 +63,7 @@ Every writable parameter of an area is listed (project and shared parameters too
 
 ## How it works
 
-1. **Find the walls, once per run.** In a throwaway transaction that is rolled back afterwards, the tool makes Revit's room engine see exactly what the area plan shows (its phase and its design options, see below), clears the level's rooms, and places a temporary room in every enclosed region (plan circuit). Boundaries are read at the walls' **finish** faces, so each edge sits on the face that looks into the space and names the wall behind it (through the link for a linked wall). A click then picks the smallest space holding the point.
+1. **Find the walls, once per run.** In a throwaway transaction that is rolled back afterwards, the tool makes Revit's room engine see exactly what the area plan shows (its phase and its design options, see below), clears the level's rooms, and fills every enclosed region with a temporary room (`NewRooms2` in the plan's phase; with the rooms cleared it reaches every region, and it falls back to one room per plan circuit). Boundaries are read at the walls' **finish** faces, so each edge sits on the face that looks into the space and names the wall behind it (through the link for a linked wall). A click then picks the smallest space holding the point.
 
 For each space:
 
@@ -75,7 +75,7 @@ Place All runs those steps for every space found; Place Areas for the one you cl
 
 ### Design options
 
-Revit bounds a main-model room by the main model plus the **primary** option of every option set, whatever the view shows. So when the area plan shows a secondary option (for example Visible In Option = Option Set 1 : Option 3), the tool, inside the throwaway transaction, deletes that set's primary-option walls, room separation lines and columns, and copies the shown option's ones into the main model. The temporary rooms then follow the plan's option. Which options the plan shows is read from the room-bounding elements visible in it. The summary says when it used a design option.
+Revit bounds a main-model room by the main model plus the **primary** option of every option set, whatever the view shows. So when the area plan shows a secondary option (for example Visible In Option = Option Set 1 : Option 3), the tool, inside the throwaway transaction, deletes that set's primary-option walls, room separation lines and columns, and puts the shown option's ones into the main model: walls are rebuilt with `Wall.Create` (same curve, type, location line, flip, height and phases), anything else is copied. The temporary rooms then follow the plan's option. Which options the plan shows is read from the room-bounding elements visible in it. The summary says when it used a design option. If a run finds no spaces, the summary says so and its details explain what the read saw (rooms made, rooms enclosed, walls rebuilt).
 
 The geometry is pure Python in `lib/flylow_areas/geometry.py`, tested in `tests/area_boundaries/`.
 
@@ -92,5 +92,6 @@ API facts behind this, with sources: [docs/capabilities/revit-areas.md](capabili
 
 ## Versions
 
+- **1.1.1** (2026-12-03): fixes 1.1.0 finding no spaces in a plan showing a secondary option. Temporary rooms come from `NewRooms2` after the level's rooms are cleared (1.1.0 relied on `NewRoom(room, circuit)` alone), option walls are rebuilt in the main model rather than copied, and an empty result explains itself.
 - **1.1.0** (2026-12-03): boundaries follow the design option the area plan shows, not the primary option. Spaces are read once per run (clicks are quicker), in the plan's phase, with no fallback guessing.
 - **1.0.0** (2026-12-03): first version. Place Areas and Place All, two boundary rules, corner re-intersection, de-duplication, parameter stamping, workshared failure reporting.

@@ -305,6 +305,7 @@ class Engine(object):
         self.z = 0.0
         self.spaces = None      # every Space on the level, read once
         self.option_note = None
+        self.read_notes = []    # why a read found what it found
         self.existing = self._existing_lines()
 
     # -- setup
@@ -346,27 +347,111 @@ class Engine(object):
             self._stand_in_options()
             self._clear_rooms()
             doc.Regenerate()
-            topo = doc.get_PlanTopology(self.level, self.phase)
+            rooms = self._make_rooms()
             options = SpatialElementBoundaryOptions()
             options.SpatialElementBoundaryLocation = \
                 SpatialElementBoundaryLocation.Finish
-            for circuit in list(topo.Circuits):
+            enclosed = 0
+            for room in rooms:
                 try:
-                    uv = circuit.GetPointInside()
-                    room = doc.Create.NewRoom(doc.Create.NewRoom(self.phase),
-                                              circuit)
-                except Exception:
+                    if room.Area <= 0:
+                        continue
+                    enclosed += 1
+                    point = room.Location.Point
+                    loop = self._outer_loop(room, options)
+                except Exception as err:
+                    self._note(u"Reading a room failed: {0}".format(err))
                     continue
-                if room is None or room.Area <= 0:
-                    continue
-                loop = self._outer_loop(room, options)
                 if loop:
-                    spaces.append(Space(uv, loop))
+                    spaces.append(Space(UV(point.X, point.Y), loop))
+            self.read_notes.append(
+                u"Rooms read: {0} made, {1} enclosed, {2} spaces.".format(
+                    len(rooms), enclosed, len(spaces)))
         finally:
             if t.HasStarted() and not t.HasEnded():
                 t.RollBack()
         self.spaces = spaces
         return spaces
+
+    def _note(self, text):
+        if text not in self.read_notes and len(self.read_notes) < 12:
+            self.read_notes.append(text)
+
+    def _make_rooms(self):
+        """A room in every enclosed region of the level, in the plan's
+        phase. The level's rooms were just deleted, so every region is
+        empty and NewRooms2 fills them all."""
+        doc = self.doc
+        rooms = []
+        try:
+            for eid in doc.Create.NewRooms2(self.level, self.phase):
+                room = doc.GetElement(eid)
+                if room is not None:
+                    rooms.append(room)
+        except Exception as err:
+            self._note(u"NewRooms2 failed: {0}".format(err))
+        if not rooms:
+            rooms = self._rooms_by_circuit()
+        # Rooms that couldn't be deleted (owned by someone else) stay put
+        # and still bound a space.
+        made = set(_id_int(r.Id) for r in rooms)
+        for room in self._level_rooms():
+            if _id_int(room.Id) not in made and self._phase_ok(room):
+                rooms.append(room)
+        return rooms
+
+    def _rooms_by_circuit(self):
+        """Fallback: one room per plan circuit, collecting every point
+        first (placing a room can invalidate the circuit list)."""
+        doc = self.doc
+        try:
+            topo = doc.get_PlanTopology(self.level, self.phase)
+            points = []
+            for circuit in topo.Circuits:
+                try:
+                    points.append(circuit.GetPointInside())
+                except Exception:
+                    pass
+        except Exception as err:
+            self._note(u"Plan circuits failed: {0}".format(err))
+            return []
+        self._note(u"Plan circuits found: {0}.".format(len(points)))
+        rooms = []
+        for uv in points:
+            try:
+                room = doc.Create.NewRoom(self.level, uv)
+            except Exception as err:
+                self._note(u"NewRoom failed: {0}".format(err))
+                continue
+            if room is None:
+                continue
+            if self._phase_ok(room):
+                rooms.append(room)
+            else:
+                self._note(u"Temporary rooms landed in another phase.")
+                doc.Delete(room.Id)
+        return rooms
+
+    def _phase_ok(self, room):
+        pid = None
+        try:
+            pid = room.get_Parameter(BuiltInParameter.ROOM_PHASE).AsElementId()
+        except Exception:
+            pass
+        if pid is None or pid == ElementId.InvalidElementId:
+            return True
+        return pid == self.phase.Id
+
+    def _level_rooms(self):
+        found = []
+        for room in FilteredElementCollector(self.doc).OfCategory(
+                BuiltInCategory.OST_Rooms).WhereElementIsNotElementType():
+            try:
+                if room.LevelId == self.level.Id:
+                    found.append(room)
+            except Exception:
+                pass
+        return found
 
     def space_at(self, uv):
         """The smallest space whose boundary holds the point, or None."""
@@ -387,20 +472,16 @@ class Engine(object):
 
     def _clear_rooms(self):
         """Delete the rooms on this level (rolled back later) so every
-        circuit is free for a temporary room, with no redundant rooms."""
-        ids = []
-        for room in FilteredElementCollector(self.doc).OfCategory(
-                BuiltInCategory.OST_Rooms).WhereElementIsNotElementType():
+        region is free for a temporary room, with no redundant rooms."""
+        failed = 0
+        for room in self._level_rooms():
             try:
-                if room.LevelId == self.level.Id:
-                    ids.append(room.Id)
+                self.doc.Delete(room.Id)
             except Exception:
-                pass
-        for eid in ids:
-            try:
-                self.doc.Delete(eid)
-            except Exception:
-                pass
+                failed += 1
+        if failed:
+            self._note(u"{0} existing rooms couldn't be set aside.".format(
+                failed))
 
     def _stand_in_options(self):
         """Make main-model rooms see the design options the plan shows."""
@@ -427,18 +508,77 @@ class Engine(object):
         if not delete and not copy:
             return
         by_id = dict((r["id"], r["eid"]) for r in records)
-        if copy:
-            ids = List[ElementId]([by_id[i] for i in copy])
-            ElementTransformUtils.CopyElements(doc, ids, XYZ.Zero)
+        names = sorted(set(
+            doc.GetElement(by_id[i]).DesignOption.Name for i in copy[:50]))
+        to_copy = []
+        made = 0
+        for i in copy:
+            original = doc.GetElement(by_id[i])
+            if isinstance(original, Wall) and self._rebuild_wall(original):
+                made += 1
+            else:
+                to_copy.append(by_id[i])
+        copied = []
+        if to_copy:
+            try:
+                copied = list(ElementTransformUtils.CopyElements(
+                    doc, List[ElementId](to_copy), XYZ.Zero))
+            except Exception as err:
+                self._note(u"Copying option elements failed: {0}".format(err))
+        stuck = [c for c in copied
+                 if doc.GetElement(c) is not None
+                 and doc.GetElement(c).DesignOption is not None]
+        if stuck:
+            self._note(u"{0} copied elements stayed in a design option, so "
+                       u"rooms can't see them.".format(len(stuck)))
         for i in delete:
             try:
                 doc.Delete(by_id[i])
             except Exception:
                 pass
-        names = sorted(set(
-            doc.GetElement(by_id[i]).DesignOption.Name for i in copy[:50]))
+        self._note(u"Design option stand-in: {0} walls rebuilt, {1} other "
+                   u"elements copied, {2} primary-option elements set "
+                   u"aside.".format(made, len(copied), len(delete)))
         self.option_note = u"Used the plan's design option: {0}.".format(
             u", ".join(names))
+
+    def _rebuild_wall(self, original):
+        """A main-model copy of an option wall, made with Wall.Create so it
+        can't inherit the option. Same curve, type, level, location line,
+        flip, height and phases. False if Revit refuses."""
+        doc = self.doc
+        try:
+            curve = original.Location.Curve
+            height = original.get_Parameter(
+                BuiltInParameter.WALL_USER_HEIGHT_PARAM).AsDouble()
+            offset = original.get_Parameter(
+                BuiltInParameter.WALL_BASE_OFFSET).AsDouble()
+            wall = Wall.Create(doc, curve, original.GetTypeId(),
+                               original.LevelId, max(height, 1.0), offset,
+                               original.Flipped, False)
+        except Exception as err:
+            self._note(u"Rebuilding an option wall failed: {0}".format(err))
+            return False
+        for bip in (BuiltInParameter.WALL_KEY_REF_PARAM,
+                    BuiltInParameter.WALL_ATTR_ROOM_BOUNDING):
+            try:
+                wall.get_Parameter(bip).Set(
+                    original.get_Parameter(bip).AsInteger())
+            except Exception:
+                pass
+        try:
+            # Same location line + same curve + same flip = same body.
+            wall.Location.Curve = curve
+            if wall.Flipped != original.Flipped:
+                wall.Flip()
+        except Exception:
+            pass
+        for attr in ("CreatedPhaseId", "DemolishedPhaseId"):
+            try:
+                setattr(wall, attr, getattr(original, attr))
+            except Exception:
+                pass
+        return True
 
     def _offset(self, bs):
         """Outward distance for one boundary segment, from its wall."""
