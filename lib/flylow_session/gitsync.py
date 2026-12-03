@@ -74,6 +74,40 @@ def sync(start_dir, logger=None):
         return "failed", update.failed_message(err)
 
 
+def behind_by(start_dir, logger=None):
+    """Fetch only, and count the commits GitHub has that the install
+    folder doesn't. Never changes a file or the checked-out commit.
+    Returns the count (0 when up to date), or None when it can't tell:
+    not a Git install, no tracking branch, offline, or any error.
+
+    Safe to run off Revit's main thread: no Revit API calls."""
+    try:
+        git, libgit = _libgit()
+        root = repo_root(start_dir)
+        if root is None:
+            return None
+        info = git.get_repo(root)
+        if info.repo.Head.TrackedBranch is None:
+            return None
+        info = git.git_fetch(info)
+        if info is None:
+            return None
+        repo = info.repo
+        try:
+            divergence = repo.ObjectDatabase.CalculateHistoryDivergence(
+                repo.Head.Tip, repo.Head.TrackedBranch.Tip)
+            behind = divergence.BehindBy or 0
+        finally:
+            repo.Dispose()
+        if logger is not None:
+            logger.debug(u"Update check: {0} behind={1}".format(root, behind))
+        return behind
+    except Exception as err:
+        if logger is not None:
+            logger.debug(u"Update check failed: {0}".format(err))
+        return None
+
+
 def _new_changes(libgit, repo, local, remote):
     """One-line messages of the commits between local and remote,
     newest first. Merge commits are left out."""

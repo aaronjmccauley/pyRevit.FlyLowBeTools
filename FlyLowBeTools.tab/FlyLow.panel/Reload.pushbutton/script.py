@@ -13,6 +13,9 @@ modeless FlyLowBeTools window is open, because a reload leaves such a
 window with dead handlers (see flylow_session). NoMoreCopy1's listener
 restarts by itself: startup.py runs again and stops the previous
 listener first.
+
+While GitHub has updates waiting, the button shows a dot (update.png) and
+its tooltip says how many: see flylow_session.watcher.
 """
 import os
 
@@ -29,7 +32,11 @@ if message:
     script.exit()
 
 if not EXEC_PARAMS.config_mode:     # Shift+click skips the update
-    from flylow_session import gitsync, update
+    from flylow_session import gitsync, update, watcher
+    # Stop the background update check so two fetches never run in the
+    # same folder at once. The reload starts a fresh one, which also
+    # clears the update dot.
+    watcher.stop_previous()
     action, note = gitsync.sync(os.path.dirname(os.path.abspath(__file__)),
                                 logger)
     logger.info(u"Update: {0}".format(action))

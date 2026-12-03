@@ -57,6 +57,17 @@ How pyRevit loads and runs our tools. We use pyRevit 6.4 with Revit 2025; the do
 | A window left open while Revit is used must make model changes through a Revit `ExternalEvent`, not directly. | Inferred | Revit API rule for modeless dialogs; pyRevit's docs don't cover it. Valet Lite does this and Aaron confirmed it works in Revit (v2.2.0, 2026-10-21). | 2026-11-30 |
 | UI must be created on Revit's main (STA) thread. | Verified | [pyRevit: Architecture](https://docs.pyrevitlabs.io/latest/architecture/) (Official) | 2026-11-30 |
 
+## 7. Changing a button at runtime and background work
+
+| Claim | Status | Source | Checked |
+| --- | --- | --- | --- |
+| `pyrevit.coreutils.ribbon.get_current_ui().get_pyrevit_tabs()` lists the tabs pyRevit built; `find_child(name)` finds a button by its name (the bundle folder name) or its ribbon title. `script.get_button()` uses the same calls. | Verified | [pyRevit source: script.py `get_button`](https://github.com/pyrevitlabs/pyRevit/blob/master/pyrevitlib/pyrevit/script.py), [ribbon.py `find_child`](https://github.com/pyrevitlabs/pyRevit/blob/master/pyrevitlib/pyrevit/coreutils/ribbon.py) (Official source code) | 2026-12-03 |
+| A found button's `set_icon(path, icon_size=ICON_LARGE)` swaps its icon; `get_rvtapi_object()` returns the Revit `RibbonItem`, whose `ToolTip` can be set. | Verified | [pyRevit source: ribbon.py `_PyRevitRibbonButton`](https://github.com/pyrevitlabs/pyRevit/blob/master/pyrevitlib/pyrevit/coreutils/ribbon.py) (Official source code) | 2026-12-03 |
+| `pyrevit.coreutils.git.git_fetch(repo_info)` fetches the current branch's remote with LibGit2Sharp and changes no files. | Verified | [pyRevit source: git.py `git_fetch`](https://github.com/pyrevitlabs/pyRevit/blob/master/pyrevitlib/pyrevit/coreutils/git.py) (Official source code) | 2026-12-03 |
+| Revit runs an `IExternalEventHandler.Execute` at the next idle cycle after `Raise()`, and only when no command or edit mode is active. | Verified | [Revit API 2026: ExternalEvent.Raise](https://help.autodesk.com/cloudhelp/2026/ENU/Revit-API-MainReference/files/html/13bf4411-c400-dcd2-458c-7f09357d9ecb.htm), [Revit API guide: External Events](https://help.autodesk.com/cloudhelp/2018/ENU/Revit-API/Revit_API_Developers_Guide/Advanced_Topics/External_Events.html) (Official) | 2026-12-03 |
+| `ExternalEvent.Raise()` may be called from a background (non-Revit) thread; that is how worker threads hand results to the main thread. | Inferred | Common practice; the official pages show Raise from a modeless dialog but don't say which threads may call it. Update & Reload's watcher relies on it. | 2026-12-03 |
+| External events run with no model open (zero-doc state). | Untested | Not stated in the pages read. | 2026-12-03 |
+
 ## Open questions
 
 1. How does a script choose CPython in pyRevit 6.4 (shebang or bundle.yaml key)?
