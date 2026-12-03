@@ -51,7 +51,7 @@ def _pick_loop(uidoc, run):
             xyz = uidoc.Selection.PickPoint(hints.PICK_PROMPT)
         except OperationCanceledException:
             return
-        run.place(E.Space(UV(xyz.X, xyz.Y)))
+        run.place(run.space_at(UV(xyz.X, xyz.Y)))
         try:
             uidoc.RefreshActiveView()
         except Exception:
@@ -59,7 +59,7 @@ def _pick_loop(uidoc, run):
 
 
 def _place_all(run):
-    spaces = run.circuit_spaces()
+    spaces = run.read_spaces()
     if not spaces:
         return
     with forms.ProgressBar(title=u"Placing areas ({value} of {max_value})",
@@ -116,6 +116,7 @@ def launch(uiapp, mode):
     try:
         if mode == "click":
             _ensure_work_plane(doc, view, level)
+            run.read_spaces()       # once, so each click is quick
             _pick_loop(uidoc, run)
         else:
             _place_all(run)
@@ -130,5 +131,8 @@ def launch(uiapp, mode):
     counts = run.counts
     if mode == "click" and not any(counts.values()):
         return      # Esc straight away: nothing to report
-    _alert(u"\n".join(hints.summary(counts)), bool(counts["failed"]),
+    lines = hints.summary(counts)
+    if run.option_note:
+        lines.insert(-1, run.option_note)
+    _alert(u"\n".join(lines), bool(counts["failed"]),
            u"\n".join(run.details) if run.details else None)

@@ -29,7 +29,18 @@ Status and source rules: see [README.md](README.md).
 | `BoundarySegment.ElementId` is the element that makes the edge; for a linked wall it's the `RevitLinkInstance`, and `LinkElementId` is the wall inside the link. | Verified | [ElementId](https://help.autodesk.com/cloudhelp/2026/ENU/Revit-API-MainReference/files/html/eaf7d628-d9c2-80a3-2fd7-00013bab1377.htm), [LinkElementId](https://help.autodesk.com/cloudhelp/2026/ENU/Revit-API-MainReference/files/html/ab09f25f-d5c6-942d-e0f6-8c27becbb53a.htm) (Official) | 2026-12-03 |
 | A room's phase can be read from its `ROOM_PHASE` parameter (an ElementId). | Verified, but old: 2009 comments | [Building Coder](https://blog.autodesk.io/create-room-on-level-in-phase/) (Vendor staff) | 2026-12-03 |
 
-## 3. Picking and undo
+## 3. Design options
+
+| Claim | Status | Source | Checked |
+| --- | --- | --- | --- |
+| A room in a secondary option is bounded by the main model, the primary options of other option sets and its own option; it can't see other secondary options. Room-bounding elements include walls, room separation lines, roofs, floors, ceilings, columns and curtain systems. | Verified | [Autodesk Help: About Design Options and Rooms (2016)](https://help.autodesk.com/cloudhelp/2016/ENU/Revit-Model/files/GUID-0EBE7972-4C7C-4727-AB4D-80D30C5694A7.htm) (Official) | 2026-12-03 |
+| A room in the main model is bounded by the main model plus each set's primary option, not by what a view shows. | Verified: confirmed in Revit 2025 on 2026-12-03 (Area Boundaries 1.0.0 Place All in a plan showing Option 3 followed the primary option's walls) | Aaron's live run | 2026-12-03 |
+| The API can't set an element's design option or the active design option (the design option parameter is read-only). | Verified (forum, no API method offered; Autodesk staff pointed to the Revit Ideas wish) | [Revit API forum: Set an element's design option](https://forums.autodesk.com/t5/revit-api-forum/set-an-element-s-design-option-through-the-api/td-p/11754005) (Community, Vendor staff) | 2026-12-03 |
+| `ElementTransformUtils.CopyElements(doc, ids, translation)` copies elements and doesn't rehost hosted ones; its page doesn't say which design option the copies land in. | Verified | [CopyElements(Document, ICollection, XYZ)](https://help.autodesk.com/cloudhelp/2026/ENU/Revit-API-MainReference/files/html/0e533605-477f-dd92-2376-15ff7cd4411c.htm) (Official) | 2026-12-03 |
+| Copies made while no design option is being edited land in the main model. | Inferred (copies go where new elements go; Area Boundaries 1.1.0 relies on it) | | 2026-12-03 |
+| A view's element collector (`FilteredElementCollector(doc, view.Id)`) only returns elements of the design options the view shows. | Inferred | | 2026-12-03 |
+
+## 4. Picking and undo
 
 | Claim | Status | Source | Checked |
 | --- | --- | --- | --- |
@@ -39,7 +50,7 @@ Status and source rules: see [README.md](README.md).
 
 ## Open questions
 
-1. Does `PickPoint` work with a TransactionGroup open? Area Boundaries' click mode depends on it for one undo step per run.
-2. Which phase does `NewRoom(level, uv)` use in Revit 2025? Area Boundaries checks the room's phase and falls back to the circuits if it's wrong, so a wrong guess only costs speed.
-3. Does a redundant room (a second room in a space) report its boundary? Area Boundaries avoids the question by using the existing room.
+1. Area Boundaries 1.1.0: do copies of a secondary option's walls (made in the throwaway transaction) land in the main model and bound the temporary rooms as expected? And in a workshared model, does deleting rooms or walls someone else owns inside a transaction that's rolled back go through?
+2. Does `PickPoint` work with a TransactionGroup open? Area Boundaries' click mode depends on it for one undo step per run.
+3. Which phase does `NewRoom(level, uv)` use in Revit 2025? No longer matters: since 1.1.0 Area Boundaries only uses `NewRoom(phase)` + `NewRoom(room, circuit)`.
 4. Do area boundary lines hidden in a view (Visibility/Graphics) still come back from a view collector? If not, Area Boundaries can't see them and may draw duplicates.
