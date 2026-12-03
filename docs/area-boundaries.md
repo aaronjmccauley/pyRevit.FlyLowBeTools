@@ -2,7 +2,7 @@
 
 Place area boundary lines and areas from walls, so area plans stop being redrawn by hand. Click inside a space (or let it do every space on the level) and it draws a closed boundary on the face or centerline your rules pick, then places an area.
 
-Targets Revit 2025, pyRevit 6.4, IronPython 2.7, workshared models. Version 1.1.1. Design: the "Area Boundary Tool: pyRevit Spec" doc, including its Review notes.
+Targets Revit 2025, pyRevit 6.4, IronPython 2.7, workshared models. Version 1.1.2. Design: the "Area Boundary Tool: pyRevit Spec" doc, including its Review notes.
 
 ## Install
 
@@ -19,7 +19,7 @@ The code lives in the shared package `lib/flylow_areas`. After pulling an update
 2. Pick **Place Areas** or **Place All**. A window opens:
 
 ```
-┌ Area Boundaries  v1.1.1 ───────────────────────┐
+┌ Area Boundaries  v1.1.2 ───────────────────────┐
 │ Place Areas: after Run, click inside each ...  │
 │ ┌ Boundary rules ────────────────────────────┐ │
 │ │ Area scheme      [Rentable          ▾]     │ │
@@ -92,6 +92,7 @@ API facts behind this, with sources: [docs/capabilities/revit-areas.md](capabili
 
 ## Versions
 
+- **1.1.2** (2026-12-03): 1.1.1 found the plan's 10 spaces but read every room's area as 0. Regenerate after placing the temporary rooms, accept any room with a closed boundary, and build stand-in walls at the original's full height (at least 10 ft) so they cut the room computation height.
 - **1.1.1** (2026-12-03): fixes 1.1.0 finding no spaces in a plan showing a secondary option. Temporary rooms come from `NewRooms2` after the level's rooms are cleared (1.1.0 relied on `NewRoom(room, circuit)` alone), option walls are rebuilt in the main model rather than copied, and an empty result explains itself.
 - **1.1.0** (2026-12-03): boundaries follow the design option the area plan shows, not the primary option. Spaces are read once per run (clicks are quicker), in the plan's phase, with no fallback guessing.
 - **1.0.0** (2026-12-03): first version. Place Areas and Place All, two boundary rules, corner re-intersection, de-duplication, parameter stamping, workshared failure reporting.

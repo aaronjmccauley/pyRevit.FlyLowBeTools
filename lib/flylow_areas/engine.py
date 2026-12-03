@@ -107,6 +107,26 @@ def _option_set(option):
     return None
 
 
+def _wall_height(wall):
+    """A wall's real height. Unconnected Height reads 0 or stale when the
+    top is tied to a level, so take the tallest of it and the wall's
+    bounding box, and never under 10 ft: a stand-in wall has to cut the
+    room computation height (4 ft above the level by default) or rooms
+    don't see it."""
+    heights = [10.0]
+    try:
+        heights.append(wall.get_Parameter(
+            BuiltInParameter.WALL_USER_HEIGHT_PARAM).AsDouble())
+    except Exception:
+        pass
+    try:
+        box = wall.get_BoundingBox(None)
+        heights.append(box.Max.Z - box.Min.Z)
+    except Exception:
+        pass
+    return max(heights)
+
+
 def view_phase(doc, view):
     pid = view.get_Parameter(BuiltInParameter.VIEW_PHASE).AsElementId()
     return doc.GetElement(pid)
@@ -348,25 +368,29 @@ class Engine(object):
             self._clear_rooms()
             doc.Regenerate()
             rooms = self._make_rooms()
+            # NewRooms2 doesn't promise a regeneration, and a room's Area
+            # and boundary are only computed by one.
+            doc.Regenerate()
             options = SpatialElementBoundaryOptions()
             options.SpatialElementBoundaryLocation = \
                 SpatialElementBoundaryLocation.Finish
             enclosed = 0
             for room in rooms:
                 try:
-                    if room.Area <= 0:
-                        continue
-                    enclosed += 1
+                    # Trust the boundary over Area: a room with a closed
+                    # boundary is a space even if Area hasn't caught up.
+                    if room.Area > 0:
+                        enclosed += 1
                     point = room.Location.Point
                     loop = self._outer_loop(room, options)
                 except Exception as err:
                     self._note(u"Reading a room failed: {0}".format(err))
                     continue
-                if loop:
+                if loop and abs(G.loop_area(loop)) > 1.0:
                     spaces.append(Space(UV(point.X, point.Y), loop))
             self.read_notes.append(
-                u"Rooms read: {0} made, {1} enclosed, {2} spaces.".format(
-                    len(rooms), enclosed, len(spaces)))
+                u"Rooms read: {0} made, {1} with an area, {2} spaces."
+                .format(len(rooms), enclosed, len(spaces)))
         finally:
             if t.HasStarted() and not t.HasEnded():
                 t.RollBack()
@@ -549,12 +573,11 @@ class Engine(object):
         doc = self.doc
         try:
             curve = original.Location.Curve
-            height = original.get_Parameter(
-                BuiltInParameter.WALL_USER_HEIGHT_PARAM).AsDouble()
+            height = _wall_height(original)
             offset = original.get_Parameter(
                 BuiltInParameter.WALL_BASE_OFFSET).AsDouble()
             wall = Wall.Create(doc, curve, original.GetTypeId(),
-                               original.LevelId, max(height, 1.0), offset,
+                               original.LevelId, height, offset,
                                original.Flipped, False)
         except Exception as err:
             self._note(u"Rebuilding an option wall failed: {0}".format(err))

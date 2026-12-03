@@ -9,7 +9,7 @@ In-house pyRevit tools for Revit 2025 (pyRevit 6.4, IronPython 2.7), packaged as
 | Schedule Master (v3.0.0) | Schedules | Edit and QA/QC a schedule in an Excel-style grid: add any parameter as a column, switch filters off to see what it leaves out, edit every area across schemes, then save as one reviewed Revit undo step without touching the schedule itself | [docs/schedule-master.md](docs/schedule-master.md) |
 | Rename&Dup (v1.2.2) | Views | Duplicate and rename views, sheets, legends, schedules and model and detail group types in one window: prefix, suffix, find and replace, or a full rename with tokens and a counter, with a live clash-checked preview | [docs/rename-dup.md](docs/rename-dup.md) |
 | NoMoreCopy1 (v1.2.0) | Views | Toggle: duplicate one view or sheet and a rename box pops up (a sheet's views too), so "Copy 1" names never stick | [docs/no-more-copy1.md](docs/no-more-copy1.md) |
-| Area Boundaries (v1.1.1) | Areas | Click inside spaces (or do the whole level) to place closed area boundary lines and areas from walls, on the face or centerline your rules pick for exterior and interior walls | [docs/area-boundaries.md](docs/area-boundaries.md) |
+| Area Boundaries (v1.1.2) | Areas | Click inside spaces (or do the whole level) to place closed area boundary lines and areas from walls, on the face or centerline your rules pick for exterior and interior walls | [docs/area-boundaries.md](docs/area-boundaries.md) |
 
 ## Install
 
