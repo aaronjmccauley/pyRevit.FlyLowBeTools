@@ -245,3 +245,39 @@ def test_edits_follow_columns_by_key_across_reloads():
 def test_schedule_field_key_defaults_to_field_id():
     assert Column(0, u"A", field_id=9).key == u"f9"
     assert Column(0, u"A").key is None
+
+
+# ----- trimming the parameter list to the schedule --------------------------
+
+def _f(pid, name, is_type=False):
+    return {"key": qa.field_key(pid, is_type), "name": name,
+            "param_id": pid, "is_type": is_type}
+
+
+def test_trim_keeps_built_ins_and_drops_other_categories_params():
+    fields = [_f(-1, u"Area"), _f(10, u"Window Frame Width"),
+              _f(11, u"Areas - Units")]
+    kept = qa.trim_available(fields, bound_ids={11}, present_ids=set())
+    assert [f["name"] for f in kept] == [u"Area", u"Areas - Units"]
+
+
+def test_trim_keeps_family_shared_params_the_elements_have():
+    fields = [_f(20, u"Leaf Width"), _f(21, u"z Overall Height")]
+    kept = qa.trim_available(fields, bound_ids=set(), present_ids={20})
+    assert [f["name"] for f in kept] == [u"Leaf Width"]
+
+
+def test_trim_without_a_category_uses_only_what_elements_have():
+    fields = [_f(30, u"A"), _f(31, u"B")]
+    kept = qa.trim_available(fields, bound_ids={30, 31}, present_ids={31},
+                             category_known=False)
+    assert [f["name"] for f in kept] == [u"B"]
+
+
+def test_trim_lists_each_name_once_preferring_what_elements_have():
+    fields = [_f(40, u"Width"), _f(41, u"Width"), _f(42, u"width"),
+              _f(43, u"Width", is_type=True)]
+    kept = qa.trim_available(fields, bound_ids={40, 41, 42, 43},
+                             present_ids={41})
+    assert [(f["param_id"], f["is_type"]) for f in kept] == [
+        (41, False), (43, True)]

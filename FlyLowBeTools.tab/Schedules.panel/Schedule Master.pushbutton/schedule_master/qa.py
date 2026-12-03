@@ -162,6 +162,41 @@ def pane_items(available, columns):
             + groups[GROUP_OTHER])
 
 
+def trim_available(fields, bound_ids, present_ids, category_known=True):
+    """Keep only the parameters that really belong to this schedule.
+
+    GetSchedulableFields returns every project and shared parameter in the
+    model, whatever category it's bound to, so an area schedule offers
+    'Window Frame Width'. Built-in parameters (negative ids) are already
+    the category's own and are kept. A project or shared parameter is kept
+    when it's bound to the schedule's category (`bound_ids`) or when an
+    element the schedule lists, or its type, actually has it
+    (`present_ids`, which catches shared parameters from families).
+    With no single category (multi-category schedules) only the
+    `present_ids` test applies.
+
+    Then one entry per name and instance/type: when two parameters share a
+    name, the one the elements have wins, then the first.
+    """
+    kept = []
+    for field in fields:
+        pid = field["param_id"]
+        if pid < 0 or pid in present_ids or (category_known
+                                             and pid in bound_ids):
+            kept.append(field)
+    best = {}
+    order = []
+    for field in kept:
+        name_key = (field["name"].strip().lower(), field["is_type"])
+        if name_key not in best:
+            best[name_key] = field
+            order.append(name_key)
+        elif (field["param_id"] in present_ids
+              and best[name_key]["param_id"] not in present_ids):
+            best[name_key] = field
+    return [best[k] for k in order]
+
+
 def yesno_filter_label(f):
     """Relabel a filter on a Yes/No field: '... equals 1' -> '... equals
     Yes'. `f` is a filter dict from the reader; returns its label."""

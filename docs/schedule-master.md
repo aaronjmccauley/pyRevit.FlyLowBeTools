@@ -2,7 +2,7 @@
 
 A pyRevit tool that opens a Revit schedule in an Excel-style grid beside the model, for editing and for QA/QC: see what a schedule leaves out, add any parameter as a column, and fix the elements so they join the schedule, without ever changing the schedule itself. You can paste ranges from Excel, fill down, delete rows, undo, then review and save everything as **one Revit undo step**. It works in workshared models: it saves what it can and explains anything it skips.
 
-Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 3.1.0. It was called Schedule Editor up to v1.2.0.
+Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 3.1.1. It was called Schedule Editor up to v1.2.0.
 
 ## Install
 
@@ -39,7 +39,7 @@ The pane on the left has four groups, top to bottom: **Parameters (in schedule)*
 
 - **Parameters (in schedule)**: the schedule's visible fields, in schedule order. Start ticked; untick to hide a column here.
 - **Parameters (hidden)**: the fields the schedule hides, often the ones it filters on. Start unticked; tick one to see it as a column. The schedule keeps it hidden. The group doesn't show when there are none.
-- **Parameters (not shown)**: every other instance and type parameter, by name, with a search box. Tick one to add it as a *tool only* column. It lives only in Schedule Master and is never added to the schedule, but you can edit and save its values. It stays in its place in the list, ticked.
+- **Parameters (not shown)**: every other instance and type parameter this schedule can show, by name, with a search box. Only parameters of the schedule's category are listed (built-in ones, project or shared parameters bound to the category, and family parameters the elements have), each name once. Tick one to add it as a *tool only* column. It lives only in Schedule Master and is never added to the schedule, but you can edit and save its values. It stays in its place in the list, ticked.
 - Columns that aren't in the schedule have italic headers.
 
 **Filters** lists the schedule's own filters, all on when it opens. Untick one to also show the elements it leaves out. Those rows get a teal tint and **In schedule: No**; hover one to see which filter drops it. Edit them like any other row.
