@@ -1,0 +1,213 @@
+# -*- coding: utf-8 -*-
+"""QA/QC view: filter labels, view options, the parameter pane, and rows
+the Revit schedule doesn't list."""
+from schedule_master import qa
+from schedule_master import values as V
+from schedule_master.table_model import Cell, Column, Row, TableModel
+
+
+def make_model(left=(), with_flag=True):
+    """Areas: [In schedule], Name, Is Unit? (yes/no), and an extra column."""
+    columns = []
+    if with_flag:
+        flag = Column(0, u"In schedule", lock_reason=qa.IN_SCHEDULE_LOCK,
+                      key=qa.IN_SCHEDULE_KEY)
+        flag.virtual = True
+        columns.append(flag)
+    name = Column(len(columns), u"Name", field_id=1, param_id=-10,
+                  kind=V.KIND_STRING, key=qa.field_key(-10, False))
+    columns.append(name)
+    unit = Column(len(columns), u"Is Unit?", field_id=2, param_id=55,
+                  kind=V.KIND_YESNO, key=qa.field_key(55, False))
+    unit.hidden_field = True
+    unit.shown = False
+    columns.append(unit)
+    extra = Column(len(columns), u"Comments", param_id=-20,
+                   kind=V.KIND_STRING, key=qa.field_key(-20, False))
+    extra.extra = True
+    columns.append(extra)
+    rows = []
+    for i in range(4):
+        out = i in left
+        cells = []
+        if with_flag:
+            cells.append(Cell(None, u"No" if out else u"Yes", V.KIND_NONE))
+        cells += [Cell(u"UNIT", u"UNIT", V.KIND_STRING),
+                  Cell(0 if out else 1, u"No" if out else u"Yes",
+                       V.KIND_YESNO),
+                  Cell(u"", u"", V.KIND_STRING)]
+        row = Row(100 + i, u"uid-{0}".format(i), None, cells,
+                  group_key=(u"UNIT",))
+        row.left = out
+        row.excluded = [u"Is Unit? equals Yes"] if out else []
+        rows.append(row)
+    return TableModel(columns, rows, u"Area Schedule", 7)
+
+
+# ----- filter labels ---------------------------------------------------------
+
+def test_filter_label_reads_like_a_sentence():
+    assert qa.filter_label(u"Is Unit?", "Equal", u"Yes") == \
+        u"Is Unit? equals Yes"
+    assert qa.filter_label(u"Level", "NotEqual", u"") == \
+        u"Level does not equal (blank)"
+
+
+def test_filter_label_without_value():
+    assert qa.filter_label(u"Comments", "HasValue", u"x") == \
+        u"Comments has a value"
+
+
+def test_unknown_filter_type_falls_back_to_its_name():
+    assert qa.filter_label(u"A", "Mystery", u"1") == u"A Mystery 1"
+
+
+def test_exclusion_text_lists_reasons():
+    text = qa.exclusion_text([u"Is Unit? equals Yes"])
+    assert u"Not in the Revit schedule" in text
+    assert u"Is Unit? equals Yes" in text
+    assert qa.exclusion_text([]) == u"Not in the Revit schedule."
+
+
+# ----- view options ----------------------------------------------------------
+
+def test_turning_a_filter_off_never_hides_rows():
+    old = qa.ViewOptions()
+    new = old.copy()
+    new.disabled.add(0)
+    assert not new.hides_rows_of(old)
+    assert new.shows_excluded()
+
+
+def test_turning_a_filter_back_on_can_hide_rows():
+    old = qa.ViewOptions(disabled={0, 1})
+    new = qa.ViewOptions(disabled={1})
+    assert new.hides_rows_of(old)
+
+
+def test_entering_all_areas_shows_more_and_leaving_hides():
+    plain = qa.ViewOptions()
+    everything = qa.ViewOptions(all_areas=True)
+    assert not everything.hides_rows_of(plain)
+    assert plain.hides_rows_of(everything)
+
+
+def test_copy_is_independent():
+    old = qa.ViewOptions(disabled={1})
+    new = old.copy()
+    new.disabled.add(2)
+    new.add_extra(u"k", 5, False, u"K")
+    assert old.disabled == {1} and old.extra == []
+
+
+def test_add_extra_once():
+    options = qa.ViewOptions()
+    options.add_extra(u"k", 5, False, u"K")
+    options.add_extra(u"k", 5, False, u"K")
+    assert options.extra_keys() == [u"k"]
+
+
+# ----- parameter pane --------------------------------------------------------
+
+def test_pane_orders_schedule_then_hidden_then_the_rest():
+    model = make_model()
+    available = [
+        {"key": qa.field_key(-30, False), "name": u"area", "param_id": -30,
+         "is_type": False},
+        {"key": qa.field_key(55, False), "name": u"Is Unit?",
+         "param_id": 55, "is_type": False},
+        {"key": qa.field_key(-40, True), "name": u"Assembly", "param_id": -40,
+         "is_type": True},
+    ]
+    items = qa.pane_items(available, model.columns)
+    names = [i["name"] for i in items]
+    # Rest is sorted ignoring case.
+    assert names == [u"Name", u"Comments", u"Is Unit?", u"area",
+                     u"Assembly"]
+    by_name = dict((i["name"], i) for i in items)
+    assert by_name[u"Name"]["checked"] and by_name[u"Name"]["column"] == 1
+    assert by_name[u"Is Unit?"]["tag"] == u"hidden in schedule"
+    assert not by_name[u"Is Unit?"]["checked"]
+    assert by_name[u"Comments"]["tag"] == u"tool only"
+    assert by_name[u"area"]["column"] is None
+    assert by_name[u"Assembly"]["tag"] == u"type"
+
+
+def test_pane_never_lists_the_tools_own_columns():
+    items = qa.pane_items([], make_model().columns)
+    assert u"In schedule" not in [i["name"] for i in items]
+
+
+def test_pane_search():
+    item = {"name": u"Is Unit?"}
+    assert qa.matches(item, u"unit")
+    assert qa.matches(item, u"")
+    assert not qa.matches(item, u"level")
+
+
+# ----- rows the schedule doesn't list ---------------------------------------
+
+def test_excluded_rows_stay_editable():
+    model = make_model(left=(2,))
+    assert model.lock_reason(2, 2) is None
+    model.set_text(2, 2, u"Yes")
+    assert model.cell_state(2, 2) == u"edited"
+    assert model.cell_state(2, 1) == u"left"
+
+
+def test_excluded_row_tooltip_names_the_filter():
+    model = make_model(left=(2,))
+    assert u"Is Unit? equals Yes" in model.tooltip(2, 1)
+
+
+def test_in_schedule_column_is_read_only():
+    model = make_model(left=(2,))
+    assert model.lock_reason(2, 0) == qa.IN_SCHEDULE_LOCK
+    assert model.cell_text(2, 0) == u"No"
+
+
+def test_saving_an_excluded_row_into_the_schedule_flips_the_flag():
+    model = make_model(left=(2,))
+    model.set_text(2, 2, u"Yes")
+    item = model.save_items()[0]
+    model.apply_save_results(
+        {item["key"]: {"status": "saved", "raw": 1, "text": u"Yes"}},
+        present_ids={100, 101, 102, 103})
+    assert not model.rows[2].left
+    assert model.rows[2].excluded == []
+    assert model.cell_text(2, 0) == u"Yes"
+    assert model.cell_state(2, 1) == u""
+
+
+def test_editing_a_row_out_of_the_schedule_flips_the_flag():
+    model = make_model()
+    model.apply_save_results({}, present_ids={100, 101, 103})
+    assert model.rows[2].left
+    assert model.cell_text(2, 0) == u"No"
+
+
+def test_grouping_never_merges_listed_and_excluded_rows():
+    model = make_model(left=(2,))
+    model.set_itemized(False)
+    assert model.display_count() == 2
+    assert [len(model.members(g)) for g in range(2)] == [3, 1]
+
+
+def test_row_label_skips_the_tools_columns():
+    assert make_model().row_label(0) == u"UNIT"
+
+
+def test_edits_follow_columns_by_key_across_reloads():
+    old = make_model(left=(2,))
+    old.set_text(2, 2, u"Yes")
+    # The fresh read has no In schedule column (filters back on), so every
+    # column index shifts by one.
+    new = make_model(left=(2,), with_flag=False)
+    kept, conflicts, dropped = new.carry_edits_from(old)
+    assert (kept, conflicts, dropped) == (1, 0, 0)
+    assert (2, 1) in new.edits
+
+
+def test_schedule_field_key_defaults_to_field_id():
+    assert Column(0, u"A", field_id=9).key == u"f9"
+    assert Column(0, u"A").key is None

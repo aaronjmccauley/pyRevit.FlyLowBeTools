@@ -15,7 +15,8 @@ from System import Int32, Object, String, Array
 from System.Data import DataTable
 from System.Windows import FrameworkElement, Setter, Style, Thickness, Trigger
 from System.Windows import (
-    DataTrigger, DynamicResourceExtension, EventSetter, TextDecorations,
+    DataTrigger, DynamicResourceExtension, EventSetter, FontStyles,
+    TextDecorations, Visibility,
 )
 from System.Windows.Controls import (
     Control, DataGridCell, DataGridLength, DataGridTextColumn, TextBlock,
@@ -61,7 +62,9 @@ class GridAdapter(object):
             trigger.Value = state
             trigger.Setters.Add(Setter(Control.BackgroundProperty,
                                        DynamicResourceExtension(brush_key)))
-            if state in ("locked", "left", "deleted"):
+            # "left" (not in the schedule) stays editable, so it keeps the
+            # normal text colour; only the tint marks it.
+            if state in ("locked", "deleted"):
                 trigger.Setters.Add(Setter(Control.ForegroundProperty,
                                            DynamicResourceExtension("FgLocked")))
             if state == "invalid":
@@ -129,7 +132,9 @@ class GridAdapter(object):
         grid.Columns.Clear()
         for c, column in enumerate(model.columns):
             grid_column = DataGridTextColumn()
-            grid_column.Header = column.heading
+            grid_column.Header = self._header(column)
+            grid_column.Visibility = (Visibility.Visible if column.shown
+                                      else Visibility.Collapsed)
             binding = Binding(_col_name(c))
             binding.Mode = BindingMode.TwoWay
             binding.UpdateSourceTrigger = UpdateSourceTrigger.LostFocus
@@ -149,6 +154,35 @@ class GridAdapter(object):
         grid.RowHeaderWidth = 34 if grouped else 18
         self.table = table
         grid.ItemsSource = table.DefaultView
+
+    @staticmethod
+    def _header(column):
+        """Column header. Columns that aren't in the Revit schedule are in
+        italics, with a tooltip saying so."""
+        block = TextBlock()
+        block.Text = column.heading
+        tip = None
+        if column.virtual:
+            tip = column.lock_reason
+            block.FontStyle = FontStyles.Italic
+        elif column.extra:
+            tip = (u"Added in Schedule Master only. It is never added to "
+                   u"the Revit schedule.")
+            block.FontStyle = FontStyles.Italic
+        elif column.hidden_field:
+            tip = u"A hidden field of the Revit schedule."
+            block.FontStyle = FontStyles.Italic
+        if tip:
+            block.ToolTip = tip
+        return block
+
+    def set_column_shown(self, c, shown):
+        """Show or hide model column c (parameter pane tick)."""
+        self.model.columns[c].shown = bool(shown)
+        for grid_column in self.grid.Columns:
+            if self.column_index(grid_column) == c:
+                grid_column.Visibility = (Visibility.Visible if shown
+                                          else Visibility.Collapsed)
 
     # ----- sync --------------------------------------------------------------
 

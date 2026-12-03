@@ -43,7 +43,7 @@ PALETTES = {
         "StateEdited": "#203A57", "StateLocked": "#2D2E32",
         "StateOwned": "#3A2F45", "StateInvalid": "#5A2326",
         "StateConflict": "#55441B", "StatePending": "#26364A",
-        "StateSkipped": "#4A2F1C", "StateLeft": "#333333",
+        "StateSkipped": "#4A2F1C", "StateLeft": "#1F3D3A",
         "StateDeleted": "#3D2A30",
         "InvalidBorder": "#E5534B",
         "Tagline": MAGENTA["dark"],
@@ -60,7 +60,7 @@ PALETTES = {
         "StateEdited": "#DCEBFB", "StateLocked": "#F0F1F2",
         "StateOwned": "#EFE6F7", "StateInvalid": "#FBE0E0",
         "StateConflict": "#FBEFCF", "StatePending": "#E8F0FA",
-        "StateSkipped": "#FBE6D6", "StateLeft": "#EEEEEE",
+        "StateSkipped": "#FBE6D6", "StateLeft": "#DCF0EC",
         "StateDeleted": "#F4E3E8",
         "InvalidBorder": "#D1242F",
         "Tagline": MAGENTA["light"],
@@ -77,7 +77,8 @@ STATE_MEANINGS = {
     "StateConflict": "model changed since load",
     "StatePending": "queued, waiting on Revit",
     "StateSkipped": "save skipped this item",
-    "StateLeft": "no longer in the source (e.g. left the schedule)",
+    "StateLeft": ("not in the source: filtered out of the schedule, "
+                  "or left it after a save (still editable)"),
     "StateDeleted": "marked for deletion, not yet saved (shown struck through)",
 }
 

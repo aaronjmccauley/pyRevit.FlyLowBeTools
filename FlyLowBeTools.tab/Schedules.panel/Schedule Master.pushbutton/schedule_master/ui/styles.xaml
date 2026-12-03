@@ -26,7 +26,7 @@
     <SolidColorBrush x:Key="StateConflict" Color="#55441B"/>
     <SolidColorBrush x:Key="StatePending" Color="#26364A"/>
     <SolidColorBrush x:Key="StateSkipped" Color="#4A2F1C"/>
-    <SolidColorBrush x:Key="StateLeft" Color="#333333"/>
+    <SolidColorBrush x:Key="StateLeft" Color="#1F3D3A"/>
     <SolidColorBrush x:Key="StateDeleted" Color="#3D2A30"/>
     <!-- Defaults only; theme.apply() replaces every brush from flylow_ui.palette -->
     <SolidColorBrush x:Key="Tagline" Color="#FF5CD6"/>

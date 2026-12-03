@@ -2,8 +2,9 @@
 
 APP_NAME = "Schedule Master"
 
-# pyRevit config option that remembers the Sync toggle.
-SYNC_OPTION = "sync_active_view"
+# pyRevit config option holding the UniqueId of the last schedule shown, so
+# the window opens on it when Revit's active view isn't a schedule.
+LAST_SCHEDULE_OPTION = "last_schedule"
 # Prefix of every transaction the tool creates. doc_watch ignores commits
 # that start with it, so the tool's own saves don't raise the stale banner.
 TRANSACTION_PREFIX = "Schedule Master"

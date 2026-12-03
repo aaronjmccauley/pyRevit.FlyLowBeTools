@@ -1,8 +1,8 @@
 # Schedule Master
 
-A pyRevit tool that opens a Revit schedule in an Excel-style grid beside the model. You can paste ranges from Excel, fill down, delete rows, undo, then review and save everything as **one Revit undo step**. It works in workshared models: it saves what it can and explains anything it skips.
+A pyRevit tool that opens a Revit schedule in an Excel-style grid beside the model, for editing and for QA/QC: see what a schedule leaves out, add any parameter as a column, and fix the elements so they join the schedule, without ever changing the schedule itself. You can paste ranges from Excel, fill down, delete rows, undo, then review and save everything as **one Revit undo step**. It works in workshared models: it saves what it can and explains anything it skips.
 
-Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 2.0.1. It was called Schedule Editor up to v1.2.0.
+Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 3.0.0. It was called Schedule Editor up to v1.2.0.
 
 ## Install
 
@@ -14,8 +14,7 @@ Upgrading from Schedule Editor: pulling the repo replaces the old button. The re
 
 ## Use
 
-1. Open a schedule, or select one in the Project Browser, and click **Schedule Master**. Pick any schedule from the dropdown (type to filter, Enter to open).
-   - **Sync** (next to the dropdown, off by default) makes the editor follow Revit: whichever schedule becomes the active view loads, asking first if you have unsaved edits. Turning it on jumps to the active schedule. The editor remembers your choice.
+1. Click **Schedule Master**. It opens on the active schedule, or one selected in the Project Browser, or else the schedule you had open last time. From then on only the dropdown changes the schedule (type to filter, Enter to open). Switching views in Revit never changes it.
 2. Edit in the grid:
    - Type to replace a cell, or press F2 to edit it.
    - Ctrl+C / Ctrl+V copies and pastes, including to and from Excel.
@@ -33,6 +32,27 @@ Upgrading from Schedule Editor: pulling the repo replaces the old button. The re
 4. Saved cells lose their tint. Deleted rows disappear (the grid reloads, keeping your other unsaved edits). Skipped cells stay orange and skipped deletions stay struck through; hover over one to see why.
 
 The bottom-left corner of the window always shows the keys for what you have selected (for example, `Del delete rows · Ctrl+Z undo` when whole rows are selected). Hover the **?** beside it for the full list.
+
+### QA/QC: the side pane
+
+The pane on the left has two halves. Nothing in it ever changes the Revit schedule: its fields, filters, sorting and formatting stay as they are.
+
+**Parameters** (top) lists every instance and type parameter the schedule could show. Tick one to show it as a column, untick to hide it.
+
+- *in schedule*: a field of the schedule. Starts ticked.
+- *hidden in schedule*: a field the schedule hides (often the one it filters on). Starts unticked; tick it to see it.
+- *tool only*: a parameter you added. It lives only in Schedule Master and is never added to the schedule. You can still edit and save its values.
+- Columns that aren't in the schedule have italic headers. Type to search the list.
+
+**Filters** (bottom) lists the schedule's own filters, all on when it opens. Untick one to also show the elements it leaves out. Those rows get a teal tint and **In schedule: No**; hover one to see which filter drops it. Edit them like any other row.
+
+**Save & Update** only writes values to elements. An element joins the schedule by itself once its values pass the schedule's filters, and its In schedule flag turns to Yes after the save. For example: a schedule filters on *Is Unit? = Yes*. Untick that filter, tick *Is Unit?* in the parameter list, set it to Yes on the missing areas, and save. They appear in the schedule.
+
+Turning a filter back on hides the rows it drops. If you have unsaved edits, the tool asks first, because edits on those rows are discarded.
+
+### All areas (every scheme)
+
+When an area schedule is open, the dropdown also offers **All areas (every scheme)**. It shows every area in the model across all area schemes in one grid, with an *Area scheme* column, and you can edit and save any of them. A Revit area schedule only ever lists one scheme, so areas from other schemes show In schedule: No. The filter pane is empty here. If an area doesn't have a parameter, its cell is locked and says so. Pick the schedule again in the dropdown to go back.
 
 ### Itemize every instance
 
@@ -53,7 +73,7 @@ Other controls:
 - **Refresh** (F5) reloads values from the model and keeps your unsaved edits and deletion marks.
 - Double-click a row header to select and zoom to that element (or every element of a shared row) in Revit.
 
-**Cell colours:** blue = edited · grey = locked (still readable; hover for the reason). Calculated and related-element columns (formulas, Room fields) show the values the schedule displays, wherever a row can be matched to its element without doubt · purple = owned by someone else · red = invalid · amber = conflict (the model changed since you edited) · orange = skipped at the last save · muted red, struck through = marked for deletion.
+**Cell colours:** blue = edited · grey = locked (still readable; hover for the reason) · teal = not in the Revit schedule (filtered out, another area scheme, or edited out of it by a save; still editable). Calculated and related-element columns (formulas, Room fields) show the values the schedule displays, wherever a row can be matched to its element without doubt · purple = owned by someone else · red = invalid · amber = conflict (the model changed since you edited) · orange = skipped at the last save · muted red, struck through = marked for deletion.
 
 **Lengths:** type them as you would in Revit (`3'-6"`, `42"`, `1067 mm`). A bare number is read in project units: `42` means 42 feet, just as in Revit. The review flags any length that changes by more than 10×.
 
@@ -75,7 +95,7 @@ Errors appear in the yellow banner. Full details go to the pyRevit output window
 
 The code is split in two:
 
-- **Pure Python** (`config`, `values`, `clipboard`, `series`, `table_model`, `hints`, `review_text`) imports no .NET and is tested with pytest under CPython 3.
+- **Pure Python** (`config`, `values`, `clipboard`, `series`, `table_model`, `hints`, `review_text`, `qa`) imports no .NET and is tested with pytest under CPython 3.
 - **Revit and UI** (`revit_*`, `bridge`, `doc_watch`, `ui/`) only runs inside Revit.
 
 Run the tests (from the repo root) and regenerate the icons with:
@@ -92,10 +112,17 @@ python3 -m pytest
 python3 dev/make_schedule_master_icon.py
 ```
 
+### How the filter pane works
+
+With a filter off, the tool asks Revit itself which elements the schedule would list: inside a transaction that is always rolled back, it replaces the schedule's filters (`ScheduleDefinition.SetFilters`), reads the schedule's element list, then undoes it. It does this once with the filters still on, and once per filter that's off (with only that filter) to tell which filter drops which element. Nothing is committed, so there's no undo step and the schedule never changes. See [docs/capabilities/revit-schedules.md](capabilities/revit-schedules.md).
+
 ## Known limits (v1)
 
 - Key schedules, sheet and view lists, material takeoffs and other special schedules are not listed.
 - Element-reference parameters (Level, Phase…), calculated fields and fields from related elements (Room, host) are read-only.
+- With a filter off, calculated and related-element columns can't show values for rows the schedule doesn't list (they show `(calculated)` or the related value).
+- The parameter pane lists instance and type parameters only (not Room, host or other related-element fields).
+- Tool-only columns and filter switches reset when you switch to another schedule.
 - Linked-model elements are not shown.
 - Closing the window or switching schedules with unsaved edits offers discard or cancel; save first if you want to keep them.
 - With Itemize off, rows group by the text of the schedule's sort/group fields. Hidden sort fields that read from a related element (Room, host) don't take part, so grouping can differ slightly from Revit's in that case.
