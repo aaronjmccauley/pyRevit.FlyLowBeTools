@@ -12,6 +12,7 @@ What each program we build tools around is **documented** to do, written down on
 | pyRevit (bundles, engines, install, helpers) | [pyrevit.md](pyrevit.md) |
 | Revit families in a model (preview images, drag and drop, placing) | [revit-families.md](revit-families.md) |
 | Revit schedules (fields, filters, area schedules) | [revit-schedules.md](revit-schedules.md) |
+| Revit colour schemes (ColorFillScheme, entries, SetEntries) | [revit-color-schemes.md](revit-color-schemes.md) |
 
 ## The rule
 
