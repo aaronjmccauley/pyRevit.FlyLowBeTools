@@ -6,16 +6,18 @@ from System.Diagnostics import Stopwatch
 
 from Autodesk.Revit.DB import (
     BuiltInCategory, CheckoutStatus, FilteredElementCollector,
-    ScheduleFieldType, ScheduleSortOrder, SectionType, ViewSchedule,
-    WorksharingUtils,
+    ScheduleFieldType, ScheduleFilter, ScheduleSortOrder, SectionType,
+    SpecTypeId, Transaction, UnitFormatUtils, ViewSchedule, WorksharingUtils,
 )
 import clr
 from System import String
+from System.Collections.Generic import List
 
+from schedule_master import config, qa
 from schedule_master import values as V
 from schedule_master.revit_common import (
-    ParamResolver, eid_value, is_invalid, make_eid, param_kind, read_param,
-    spec_type_id,
+    FailureRecorder, ParamResolver, eid_value, is_invalid, make_eid,
+    param_kind, read_param, spec_type_id,
 )
 from schedule_master.table_model import Cell, Column, Row, TableModel
 
@@ -61,12 +63,13 @@ def _natural_key(text):
             for part in re.split(r"(\d+)", text or u"")]
 
 
-def _read_columns(definition):
-    columns, field_ids = [], {}
+def _read_columns(definition, columns):
+    """Append a Column for every schedule field, hidden ones included (they
+    start unticked in the parameter pane). Returns {field id: column}."""
+    field_ids = {}
+    used = set(col.key for col in columns)
     for i in range(definition.GetFieldCount()):
         field = definition.GetField(i)
-        if field.IsHidden:
-            continue
         heading = field.ColumnHeading or field.GetName()
         field_type = field.FieldType
         param_id = None if is_invalid(field.ParameterId) else eid_value(
@@ -87,9 +90,151 @@ def _read_columns(definition):
                         is_count=field_type == ScheduleFieldType.Count)
         column.field_type = str(field_type)
         column.spec = None
+        if param_id is not None and field_type in (
+                ScheduleFieldType.Instance, ScheduleFieldType.ElementType):
+            key = qa.field_key(param_id, column.is_type)
+            if key not in used:
+                column.key = key  # matches the parameter pane
+        used.add(column.key)
+        column.hidden_field = bool(field.IsHidden)
+        column.shown = not field.IsHidden
+        column.in_body = not field.IsHidden  # a column of the table body
         field_ids[field.FieldId.IntegerValue] = column.index
         columns.append(column)
-    return columns, field_ids
+    return field_ids
+
+
+def _extra_columns(columns, extra):
+    """Append the parameters added from the pane (tool only, never added to
+    the Revit schedule)."""
+    used = set(col.key for col in columns)
+    for key, param_id, is_type, name in extra:
+        if key in used:
+            continue
+        column = Column(len(columns), name, param_id=param_id,
+                        is_type=is_type, key=key)
+        column.field_type = "ElementType" if is_type else "Instance"
+        column.spec = None
+        column.extra = True
+        column.in_body = False
+        used.add(key)
+        columns.append(column)
+
+
+def _virtual_column(columns, key, heading, lock):
+    column = Column(len(columns), heading, lock_reason=lock, key=key)
+    column.virtual = True
+    column.in_body = False
+    columns.append(column)
+    return column
+
+
+def available_fields(doc, definition):
+    """Every instance or type parameter the schedule could show, for the
+    parameter pane: [{"key", "name", "param_id", "is_type"}]."""
+    found = []
+    for field in definition.GetSchedulableFields():
+        field_type = field.FieldType
+        if field_type not in (ScheduleFieldType.Instance,
+                              ScheduleFieldType.ElementType):
+            continue
+        if is_invalid(field.ParameterId):
+            continue
+        is_type = field_type == ScheduleFieldType.ElementType
+        param_id = eid_value(field.ParameterId)
+        try:
+            name = field.GetName(doc)
+        except Exception:
+            continue
+        found.append({"key": qa.field_key(param_id, is_type), "name": name,
+                      "param_id": param_id, "is_type": is_type})
+    return found
+
+
+def _filter_value_text(doc, field, schedule_filter):
+    f = schedule_filter
+    try:
+        if f.IsNullValue:
+            return u""
+        if f.IsStringValue:
+            return f.GetStringValue() or u""
+        spec = None
+        try:
+            spec = field.GetSpecTypeId() if field is not None else None
+        except Exception:
+            spec = None
+        if f.IsIntegerValue:
+            value = f.GetIntegerValue()
+            if spec is not None and spec == SpecTypeId.Boolean.YesNo:
+                return V.yesno_text(value)
+            return u"{0}".format(value)
+        if f.IsDoubleValue:
+            value = f.GetDoubleValue()
+            try:
+                return UnitFormatUtils.Format(doc.GetUnits(), spec, value,
+                                              False)
+            except Exception:
+                return u"{0:g}".format(value)
+        if f.IsElementIdValue:
+            element = doc.GetElement(f.GetElementIdValue())
+            return getattr(element, "Name", None) or u"(none)"
+    except Exception:
+        pass
+    return u""
+
+
+def read_filters(doc, definition):
+    """The schedule's filters as [{"index", "label"}], in Revit's order."""
+    found = []
+    for i in range(definition.GetFilterCount()):
+        schedule_filter = definition.GetFilter(i)
+        field = None
+        try:
+            field = definition.GetField(schedule_filter.FieldId)
+            name = field.ColumnHeading or field.GetName()
+        except Exception:
+            name = u"(field)"
+        found.append({"index": i, "label": qa.filter_label(
+            name, str(schedule_filter.FilterType),
+            _filter_value_text(doc, field, schedule_filter))})
+    return found
+
+
+def _listed_ids(doc, schedule):
+    return set(eid_value(i) for i in FilteredElementCollector(
+        doc, schedule.Id).WhereElementIsNotElementType().ToElementIds())
+
+
+def preview_filters(doc, schedule, disabled):
+    """Let Revit itself say which elements the schedule would list with
+    some filters switched off, then undo it.
+
+    Inside a transaction that is always rolled back, the schedule's filters
+    are replaced (ScheduleDefinition.SetFilters) and the schedule's element
+    list is read: once with only the filters still on, then once per
+    switched-off filter with only that filter, to tell which filter drops
+    which element. Nothing is committed, so the schedule never changes.
+    Returns (ids shown, {filter index: ids that pass it}).
+    """
+    definition = schedule.Definition
+    filters = list(definition.GetFilters())
+    transaction = Transaction(doc, config.TRANSACTION_PREFIX
+                              + ": preview filters")
+    FailureRecorder().attach(transaction)
+    transaction.Start()
+    try:
+        def listed_with(subset):
+            definition.SetFilters(List[ScheduleFilter](subset))
+            doc.Regenerate()
+            return _listed_ids(doc, schedule)
+
+        shown = listed_with([f for i, f in enumerate(filters)
+                             if i not in disabled])
+        passes = dict((i, listed_with([filters[i]])) for i in disabled)
+    finally:
+        if transaction.HasStarted() and not transaction.HasEnded():
+            transaction.RollBack()
+    return shown, passes
 
 
 def _related_element(element, field_type):
@@ -192,30 +337,37 @@ def _fill_from_schedule_text(schedule, definition, columns, rows):
     to an element by the text of its editable columns. A value is filled in
     only when every body row with that key shows the same values, so an
     ambiguous match never shows another element's value. Itemized schedules
-    only. Returns the number of rows filled.
+    only, and only rows the schedule lists. Returns the number filled.
     """
-    display = [c for c, col in enumerate(columns) if col.lock_reason]
+    body_cols = [c for c, col in enumerate(columns)
+                 if getattr(col, "in_body", False)]
+    display = [c for c in body_cols if columns[c].lock_reason]
     if not display or not definition.IsItemized:
         return 0
-    keys = [c for c, col in enumerate(columns) if not col.lock_reason
-            and col.kind in (V.KIND_STRING, V.KIND_INTEGER)]
+    keys = [c for c in body_cols if not columns[c].lock_reason
+            and columns[c].kind in (V.KIND_STRING, V.KIND_INTEGER)]
     if not keys:
-        keys = [c for c, col in enumerate(columns) if not col.lock_reason
-                and col.kind == V.KIND_DOUBLE]
+        keys = [c for c in body_cols if not columns[c].lock_reason
+                and columns[c].kind == V.KIND_DOUBLE]
     keys = keys[:MAX_KEY_COLUMNS]
     if not keys:
         return 0
     body = schedule.GetTableData().GetSectionData(SectionType.Body)
-    if body.NumberOfColumns != len(columns):
+    if body.NumberOfColumns != len(body_cols):
         return 0
+    position = dict((c, j) for j, c in enumerate(body_cols))
     text = schedule.GetCellText
     options = {}
     for r in range(body.FirstRowNumber, body.LastRowNumber + 1):
-        key = tuple(_norm(text(SectionType.Body, r, c)) for c in keys)
-        shown = tuple(text(SectionType.Body, r, c) for c in display)
+        key = tuple(_norm(text(SectionType.Body, r, position[c]))
+                    for c in keys)
+        shown = tuple(text(SectionType.Body, r, position[c])
+                      for c in display)
         options.setdefault(key, set()).add(shown)
     filled = 0
     for row in rows:
+        if row.left:
+            continue
         key = tuple(_norm(row.cells[c].text) for c in keys)
         found = options.get(key)
         if found and len(found) == 1:
@@ -225,16 +377,78 @@ def _fill_from_schedule_text(schedule, definition, columns, rows):
     return filled
 
 
-def read_schedule(doc, schedule_id):
-    """Read a schedule into a TableModel. Returns (model, stats dict)."""
+def _is_area_schedule(definition):
+    try:
+        return eid_value(definition.CategoryId) == int(
+            BuiltInCategory.OST_Areas)
+    except Exception:
+        return False
+
+
+def _scheme_of(element):
+    """(scheme id value, scheme name) of an area, or (None, u"")."""
+    try:
+        scheme = element.AreaScheme
+        return eid_value(scheme.Id), scheme.Name
+    except Exception:
+        return None, u""
+
+
+def read_schedule(doc, schedule_id, options=None):
+    """Read a schedule into a TableModel. Returns (model, stats dict).
+
+    `options` (qa.ViewOptions) adds parameter columns from the pane, switches
+    schedule filters off, or shows every area across schemes. None of it
+    changes the schedule.
+    """
     clock = Stopwatch.StartNew()
+    options = options or qa.ViewOptions()
     schedule = doc.GetElement(make_eid(schedule_id))
     if schedule is None or not is_eligible(schedule):
         raise RuntimeError("That schedule can't be edited in v1.")
     definition = schedule.Definition
-    columns, field_ids = _read_columns(definition)
-    elements = FilteredElementCollector(doc, schedule.Id) \
-        .WhereElementIsNotElementType().ToElements()
+    is_area = _is_area_schedule(definition)
+    all_areas = options.all_areas and is_area
+    filters = read_filters(doc, definition)
+    disabled = set() if all_areas else set(
+        i for i in options.disabled if 0 <= i < len(filters))
+    labels = dict((f["index"], f["label"]) for f in filters)
+
+    listed = _listed_ids(doc, schedule)
+    passes = {}
+    if all_areas:
+        elements = list(FilteredElementCollector(doc).OfCategory(
+            BuiltInCategory.OST_Areas).WhereElementIsNotElementType()
+            .ToElements())
+    else:
+        shown_ids = listed
+        if disabled:
+            shown_ids, passes = preview_filters(doc, schedule, disabled)
+            # The rollback restored the schedule; read it afresh.
+            schedule = doc.GetElement(make_eid(schedule_id))
+            definition = schedule.Definition
+        elements = [e for e in (doc.GetElement(make_eid(i))
+                                for i in shown_ids) if e is not None]
+
+    base_scheme_id, base_scheme = None, u""
+    if is_area:
+        try:
+            scheme_eid = definition.AreaSchemeId
+            if not is_invalid(scheme_eid):
+                base_scheme_id = eid_value(scheme_eid)
+                base_scheme = doc.GetElement(scheme_eid).Name
+        except Exception:
+            pass
+
+    columns = []
+    if all_areas or disabled:
+        _virtual_column(columns, qa.IN_SCHEDULE_KEY, u"In schedule",
+                        qa.IN_SCHEDULE_LOCK)
+    if all_areas:
+        _virtual_column(columns, qa.SCHEME_KEY, u"Area scheme",
+                        qa.SCHEME_LOCK)
+    field_ids = _read_columns(definition, columns)
+    _extra_columns(columns, options.extra)
 
     resolver = ParamResolver(doc)
     sort_fields = _sort_fields(definition, field_ids)
@@ -242,6 +456,7 @@ def read_schedule(doc, schedule_id):
     workshared = doc.IsWorkshared
     rows = []
     for element in elements:
+        element_value = eid_value(element.Id)
         type_id = element.GetTypeId()
         type_value = None if is_invalid(type_id) else eid_value(type_id)
         if type_value is not None and type_value not in type_cache:
@@ -256,20 +471,47 @@ def read_schedule(doc, schedule_id):
             if status == CheckoutStatus.OwnedByOtherUser:
                 owner = name.Value or u"another user"
 
-        cells = [_read_cell(doc, resolver, element, type_element, in_group,
-                            column) for column in columns]
-        rows.append(Row(eid_value(element.Id), element.UniqueId, type_value,
-                        cells, owner, in_group,
-                        group_key=_group_key(resolver, element, type_element,
-                                             cells, sort_fields)))
+        left = element_value not in listed
+        reasons = []
+        scheme_id, scheme_name = (_scheme_of(element) if all_areas
+                                  else (None, u""))
+        if left:
+            if all_areas and scheme_id != base_scheme_id:
+                reasons = [u"Area scheme '{0}' (this schedule lists only "
+                           u"'{1}')".format(scheme_name, base_scheme)]
+            elif all_areas:
+                reasons = [u"The schedule's filters"]
+            else:
+                reasons = [labels[i] for i in sorted(disabled)
+                           if element_value not in passes.get(i, ())]
+                if not reasons:
+                    reasons = [u"The schedule's other settings"]
+
+        cells = []
+        for column in columns:
+            if column.key == qa.IN_SCHEDULE_KEY:
+                cells.append(Cell(None, u"No" if left else u"Yes",
+                                  V.KIND_NONE))
+            elif column.key == qa.SCHEME_KEY:
+                cells.append(Cell(None, scheme_name, V.KIND_NONE))
+            else:
+                cells.append(_read_cell(doc, resolver, element, type_element,
+                                        in_group, column))
+        row = Row(element_value, element.UniqueId, type_value, cells, owner,
+                  in_group, group_key=_group_key(resolver, element,
+                                                 type_element, cells,
+                                                 sort_fields))
+        row.left = left
+        row.excluded = reasons
+        rows.append(row)
 
     try:
         shown = _fill_from_schedule_text(schedule, definition, columns, rows)
     except Exception:
         shown = 0
 
-    # Follow the schedule's own sort and grouping fields (hidden ones too:
-    # the group key holds their text).
+    # Follow the schedule's own sort and grouping fields (hidden ones too).
+    # In All areas, sort by scheme first so each scheme stays together.
     def sort_text(row, k, c):
         return row.cells[c].text if c is not None else row.group_key[k]
 
@@ -277,12 +519,23 @@ def read_schedule(doc, schedule_id):
         c, _, descending = sort_fields[k]
         rows.sort(key=lambda row: _natural_key(sort_text(row, k, c)),
                   reverse=descending)
+    if all_areas:
+        rows.sort(key=lambda row: _natural_key(row.cells[1].text))
 
     model = TableModel(columns, rows, schedule.Name, schedule_id)
     model.set_itemized(definition.IsItemized)
+    model.schedule_uid = schedule.UniqueId
+    model.filters = filters
+    model.disabled = disabled
+    model.available = available_fields(doc, definition)
+    model.is_area = is_area
+    model.all_areas = all_areas
+    model.area_scheme = base_scheme
+    model.listed_count = len(listed)
     stats = {"rows": len(rows), "columns": len(columns),
              "ms": int(clock.Elapsed.TotalMilliseconds),
-             "itemized": definition.IsItemized, "display_filled": shown}
+             "itemized": definition.IsItemized, "display_filled": shown,
+             "excluded": sum(1 for row in rows if row.left)}
     return model, stats
 
 
@@ -291,8 +544,7 @@ def schedule_element_ids(doc, schedule_id):
     schedule = doc.GetElement(make_eid(schedule_id))
     if schedule is None:
         return set()
-    return set(eid_value(i) for i in FilteredElementCollector(
-        doc, schedule.Id).WhereElementIsNotElementType().ToElementIds())
+    return _listed_ids(doc, schedule)
 
 
 def parse_requests(doc, requests):

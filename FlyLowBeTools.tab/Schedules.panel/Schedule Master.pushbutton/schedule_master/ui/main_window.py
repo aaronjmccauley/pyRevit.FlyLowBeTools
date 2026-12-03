@@ -9,11 +9,13 @@ from datetime import datetime
 
 from System import Action, TimeSpan
 from System.Collections.Generic import List
-from System.Windows import Clipboard, Point, Visibility
+from System.Windows import Clipboard, Point, TextWrapping, Thickness, Visibility
 from System.Windows.Controls import (
-    Canvas, DataGrid, DataGridCell, DataGridCellInfo, DataGridEditAction,
-    DataGridEditingUnit, DataGridRow, ScrollChangedEventHandler, ScrollViewer,
+    Canvas, CheckBox, DataGrid, DataGridCell, DataGridCellInfo,
+    DataGridEditAction, DataGridEditingUnit, DataGridRow,
+    ScrollChangedEventHandler, ScrollViewer, TextBlock,
 )
+from System.Windows.Documents import Run, TextElement
 from System.Windows.Controls.Primitives import DataGridRowHeader
 from System.Windows.Input import Cursors, Key, Keyboard, ModifierKeys
 from System.Windows.Interop import WindowInteropHelper
@@ -24,13 +26,12 @@ from Autodesk.Revit.DB import ElementId
 
 from pyrevit import forms, script
 
-from schedule_master import clipboard, config, hints
+from schedule_master import clipboard, config, hints, qa
 from schedule_master.bridge import Bridge
 from schedule_master.doc_watch import DocWatch
-from schedule_master.revit_common import eid_value, make_eid
+from schedule_master.revit_common import make_eid
 from schedule_master.revit_reader import (
-    eligible_schedules, is_eligible, parse_requests, read_schedule,
-    schedule_element_ids,
+    eligible_schedules, parse_requests, read_schedule, schedule_element_ids,
 )
 from schedule_master.table_model import full_rows
 from schedule_master.revit_writer import preflight, save
@@ -50,17 +51,15 @@ def _plural(n, word):
     return u"{0} {1}{2}".format(n, word, u"" if n == 1 else u"s")
 
 
-def _load_sync():
+def _save_last(unique_id):
+    """Remember the schedule shown, so the next launch can open on it."""
+    if not unique_id:
+        return
     try:
-        value = script.get_config().get_option(config.SYNC_OPTION, False)
-        return str(value).lower() in ("true", "1", "yes")
-    except Exception:
-        return False
-
-
-def _save_sync(on):
-    try:
-        script.get_config().set_option(config.SYNC_OPTION, bool(on))
+        cfg = script.get_config()
+        if cfg.get_option(config.LAST_SCHEDULE_OPTION, u"") == unique_id:
+            return
+        cfg.set_option(config.LAST_SCHEDULE_OPTION, unique_id)
         script.save_config()
     except Exception:
         pass
@@ -96,6 +95,10 @@ class MainWindow(forms.WPFWindow):
         self.fill_drag = None     # {"source": rect, "target": rect} while dragging
         self.stats = None
         self.quiet_toggles = False  # set while code changes a checkbox
+        # What the grid shows on top of the schedule (pane, filters, All
+        # areas). Applied options only: a reload sets it once it succeeds.
+        self.options = qa.ViewOptions()
+        self.pane_items = []
 
         self.bridge = Bridge(self.logger)
         self.bridge.start()
@@ -119,7 +122,6 @@ class MainWindow(forms.WPFWindow):
         self.StatusDoc.Text = doc.Title
         self.HelpMark.ToolTip = hints.shortcut_text()
         self.HintText.Text = hints.hint("none")
-        self._set_check(self.SyncBox, _load_sync())
         self.update_pending()
         self.load_schedule_list(start_schedule_id)
 
@@ -168,6 +170,8 @@ class MainWindow(forms.WPFWindow):
         self.PickerButton.IsEnabled = idle
         self.RefreshButton.IsEnabled = idle and self.model is not None
         self.ItemizeBox.IsEnabled = idle and self.model is not None
+        self.ParamStack.IsEnabled = idle and self.model is not None
+        self.FilterStack.IsEnabled = idle and self.model is not None
         self.SaveButton.IsEnabled = (idle and self.model is not None
                                      and self.model.pending_count() > 0)
         self.MainGrid.IsReadOnly = not idle
@@ -249,20 +253,30 @@ class MainWindow(forms.WPFWindow):
 
         self.bridge.submit("list schedules", work, done)
 
-    def load_schedule(self, schedule_id, keep_edits_from=None, after=None):
-        """Read a schedule into the grid. `after` runs once it's shown."""
+    def load_schedule(self, schedule_id, keep_edits_from=None, after=None,
+                      options=None):
+        """Read a schedule into the grid. `after` runs once it's shown.
+        `options` (qa.ViewOptions) defaults to a plain view for a new
+        schedule and to the current options for the same one."""
+        if options is None:
+            same = (self.model is not None
+                    and self.model.schedule_id == schedule_id)
+            options = self.options.copy() if same else qa.ViewOptions()
         self.set_busy(True, u"Loading...")
 
         def work(uiapp):
             self.check_doc()
-            return read_schedule(self.doc, schedule_id)
+            return read_schedule(self.doc, schedule_id, options)
 
         def done(result, error):
             self.set_busy(False, u"")
             if error:
                 self.report_error(u"Couldn't load the schedule", str(error))
+                if self.model is not None:
+                    self.build_pane()  # put the pane back as it was
                 return
             model, stats = result
+            self.options = options
             message = u""
             if keep_edits_from is not None:
                 kept, conflicts, dropped = model.carry_edits_from(
@@ -285,8 +299,14 @@ class MainWindow(forms.WPFWindow):
                 and self.model.schedule_id == model.schedule_id)
         if same:
             model.set_itemized(bool(self.ItemizeBox.IsChecked))
+            # Keep the pane's show/hide ticks.
+            shown = dict((col.key, col.shown) for col in self.model.columns)
+            for col in model.columns:
+                if col.key in shown:
+                    col.shown = shown[col.key]
         else:
             self._set_check(self.ItemizeBox, model.itemized)
+        _save_last(model.schedule_uid)
         self.model = model
         self.stats = stats
         self.clip_cache = None
@@ -296,7 +316,9 @@ class MainWindow(forms.WPFWindow):
         ids = set(row.element_id for row in model.rows)
         ids.update(row.type_id for row in model.rows if row.type_id is not None)
         self.watch.loaded_ids = ids
-        self.PickerText.Text = model.schedule_name
+        self.PickerText.Text = (qa.ALL_AREAS_LABEL if model.all_areas
+                                else model.schedule_name)
+        self.build_pane()
         self.show_row_count()
         self.StatusTime.Text = u"Refreshed {0}".format(
             datetime.now().strftime("%H:%M"))
@@ -321,10 +343,14 @@ class MainWindow(forms.WPFWindow):
             rows = u"{0} ({1})".format(
                 _plural(model.display_count(), u"row"),
                 _plural(stats["rows"], u"element"))
+        shown = sum(1 for col in model.columns if col.shown)
+        out = stats.get("excluded", 0)
+        if out:
+            rows = u"{0} ({1} not in schedule)".format(rows, out)
         self.StatusRows.Text = u"{0} · {1} · read in {2:.1f} s".format(
-            rows, _plural(stats["columns"], u"column"), stats["ms"] / 1000.0)
+            rows, _plural(shown, u"column"), stats["ms"] / 1000.0)
 
-    # ----- itemize and sync toggles --------------------------------------------
+    # ----- itemize toggle -------------------------------------------------------
 
     def on_itemize_changed(self, sender, args):
         if self.quiet_toggles or self.model is None:
@@ -341,31 +367,6 @@ class MainWindow(forms.WPFWindow):
                     u"Rows grouped as in Revit. Editing a grouped row changes "
                     u"every element in it.")
 
-    def on_sync_changed(self, sender, args):
-        if self.quiet_toggles:
-            return
-        on = bool(self.SyncBox.IsChecked)
-        _save_sync(on)
-        if not on:
-            self.status(u"Sync off: the editor stays on this schedule.")
-            return
-        self.status(u"Sync on: following Revit's active schedule.")
-
-        def work(uiapp):
-            uidoc = uiapp.ActiveUIDocument
-            if uidoc is None or not uidoc.Document.Equals(self.doc):
-                return None
-            view = uidoc.ActiveView
-            if view is not None and is_eligible(view):
-                return eid_value(view.Id), view.Name
-            return None
-
-        def done(result, error):
-            if result and not error:
-                self.on_schedule_activated(*result)
-
-        self.bridge.submit("active schedule", work, done)
-
     # ----- schedule picker -----------------------------------------------------
 
     def open_picker(self):
@@ -381,8 +382,15 @@ class MainWindow(forms.WPFWindow):
         needle = (self.PickerFilter.Text or u"").strip().lower()
         self.PickerList.Items.Clear()
         self.picker_ids = []
-        current = self.model.schedule_id if self.model is not None else None
-        for schedule_id, name in self.schedules:
+        model = self.model
+        current = None
+        if model is not None:
+            current = qa.ALL_AREAS if model.all_areas else model.schedule_id
+        entries = list(self.schedules)
+        # Every area across schemes: offered only from an area schedule.
+        if model is not None and model.is_area:
+            entries.insert(0, (qa.ALL_AREAS, qa.ALL_AREAS_LABEL))
+        for schedule_id, name in entries:
             if needle and needle not in name.lower():
                 continue
             self.PickerList.Items.Add(name)
@@ -434,7 +442,20 @@ class MainWindow(forms.WPFWindow):
             return
         self.close_picker()
         schedule_id = self.picker_ids[index]
-        if self.model is not None and schedule_id == self.model.schedule_id:
+        model = self.model
+        if schedule_id == qa.ALL_AREAS:
+            if model is None or model.all_areas:
+                return
+            new = self.options.copy()
+            new.all_areas = True
+            new.disabled = set()
+            self.apply_options(new)
+            return
+        if model is not None and schedule_id == model.schedule_id:
+            if model.all_areas:  # back from All areas to the schedule
+                new = self.options.copy()
+                new.all_areas = False
+                self.apply_options(new)
             return
         if not self.confirm_discard(u"Switching schedules"):
             return
@@ -678,7 +699,10 @@ class MainWindow(forms.WPFWindow):
         self.place_fill_handle()
 
     def _display_columns(self):
-        return sorted(self.MainGrid.Columns, key=lambda col: col.DisplayIndex)
+        """Grid columns on screen, in display order (visible positions vc)."""
+        return [col for col in sorted(self.MainGrid.Columns,
+                                      key=lambda col: col.DisplayIndex)
+                if col.Visibility == Visibility.Visible]
 
     def _cell_element(self, vr, vc):
         """The DataGridCell at visible (vr, vc), or None if not on screen."""
@@ -734,7 +758,10 @@ class MainWindow(forms.WPFWindow):
                 return None
         if node is None or cell is None:
             return None
-        return node.GetIndex(), cell.Column.DisplayIndex
+        columns = self._display_columns()
+        if cell.Column not in columns:
+            return None
+        return node.GetIndex(), columns.index(cell.Column)
 
     def on_fill_down(self, sender, args):
         if self.fill_rect is None or self.busy or self.locked:
@@ -853,6 +880,169 @@ class MainWindow(forms.WPFWindow):
         self.MainGrid.CommitEdit(DataGridEditingUnit.Row, True)
         self.adapter.apply_filter(self.FilterBox.Text)
 
+    # ----- QA/QC side pane --------------------------------------------------------
+
+    def build_pane(self):
+        """Fill the parameter and filter lists from the current model."""
+        model = self.model
+        if model is None:
+            return
+        self.pane_items = qa.pane_items(model.available, model.columns)
+        self.fill_params()
+        self.fill_filters()
+
+    def _check(self, content, checked, handler, tooltip=None):
+        box = CheckBox()
+        box.Content = content
+        box.IsChecked = bool(checked)
+        box.Margin = Thickness(0, 2, 0, 2)
+        if tooltip:
+            box.ToolTip = tooltip
+        box.Checked += handler
+        box.Unchecked += handler
+        return box
+
+    def fill_params(self):
+        self.ParamStack.Children.Clear()
+        needle = self.ParamSearch.Text
+        shown = 0
+        for item in self.pane_items:
+            if item["checked"]:
+                shown += 1
+            if not qa.matches(item, needle):
+                continue
+            block = TextBlock()
+            block.TextWrapping = TextWrapping.Wrap
+            block.Inlines.Add(Run(item["name"]))
+            if item["tag"]:
+                tag = Run(u"  " + item["tag"])
+                tag.FontSize = 10
+                tag.SetResourceReference(TextElement.ForegroundProperty, "FgMuted")
+                block.Inlines.Add(tag)
+            box = self._check(block, item["checked"],
+                              self._param_handler(item))
+            self.ParamStack.Children.Add(box)
+        self.ParamCount.Text = u"{0} of {1} shown".format(
+            shown, len(self.pane_items))
+
+    def _param_handler(self, item):
+        def handler(sender, args):
+            if self.quiet_toggles:
+                return
+            try:
+                self.on_param_toggled(item, bool(sender.IsChecked))
+            except Exception:
+                self.report_error(u"Couldn't change the columns",
+                                  traceback.format_exc())
+        return handler
+
+    def on_param_toggled(self, item, checked):
+        model = self.model
+        if model is None:
+            return
+        self.MainGrid.CommitEdit(DataGridEditingUnit.Row, True)
+        item["checked"] = checked
+        if item["column"] is not None:
+            # Already read: showing or hiding it is instant.
+            self.adapter.set_column_shown(item["column"], checked)
+            self.fill_rect = None
+            self.FillHandle.Visibility = Visibility.Collapsed
+            self.ParamCount.Text = u"{0} of {1} shown".format(
+                sum(1 for i in self.pane_items if i["checked"]),
+                len(self.pane_items))
+            self.show_row_count()
+            return
+        if not checked:
+            return
+        field = next((f for f in model.available
+                      if f["key"] == item["key"]), None)
+        if field is None:
+            return
+        new = self.options.copy()
+        new.add_extra(field["key"], field["param_id"], field["is_type"],
+                      field["name"])
+        self.apply_options(new, u"Added '{0}' (in Schedule Master only)."
+                           .format(field["name"]))
+
+    def on_param_search(self, sender, args):
+        self.ParamSearchHint.Visibility = (Visibility.Collapsed
+                                           if self.ParamSearch.Text
+                                           else Visibility.Visible)
+        self.fill_params()
+
+    def fill_filters(self):
+        model = self.model
+        self.FilterStack.Children.Clear()
+        if model.all_areas:
+            self.FilterEmpty.Text = (u"All areas lists every area in every "
+                                     u"scheme, so no schedule filters apply. "
+                                     u"The In schedule column shows which "
+                                     u"ones this schedule lists.")
+            self.FilterEmpty.Visibility = Visibility.Visible
+            self.FilterCount.Text = u""
+            return
+        if not model.filters:
+            self.FilterEmpty.Text = u"This schedule has no filters."
+            self.FilterEmpty.Visibility = Visibility.Visible
+            self.FilterCount.Text = u""
+            return
+        self.FilterEmpty.Visibility = Visibility.Collapsed
+        for f in model.filters:
+            block = TextBlock()
+            block.Text = f["label"]
+            block.TextWrapping = TextWrapping.Wrap
+            box = self._check(
+                block, f["index"] not in model.disabled,
+                self._filter_handler(f["index"]),
+                u"Untick to also show the elements this filter leaves out. "
+                u"The Revit schedule keeps the filter.")
+            self.FilterStack.Children.Add(box)
+        on = len(model.filters) - len(model.disabled)
+        self.FilterCount.Text = u"{0} of {1} on".format(on, len(model.filters))
+
+    def _filter_handler(self, index):
+        def handler(sender, args):
+            if self.quiet_toggles:
+                return
+            try:
+                self.on_filter_toggled(index, bool(sender.IsChecked))
+            except Exception:
+                self.report_error(u"Couldn't change the filters",
+                                  traceback.format_exc())
+        return handler
+
+    def on_filter_toggled(self, index, on):
+        if self.model is None:
+            return
+        new = self.options.copy()
+        if on:
+            new.disabled.discard(index)
+        else:
+            new.disabled.add(index)
+        self.apply_options(new)
+
+    def apply_options(self, new, message=None):
+        """Reload the current schedule with new view options, keeping
+        unsaved edits. Asks first when rows (and edits on them) can drop
+        out."""
+        model = self.model
+        if model is None or self.busy or self.locked:
+            self.build_pane()
+            return
+        self.MainGrid.CommitEdit(DataGridEditingUnit.Row, True)
+        if (new.hides_rows_of(self.options) and model.pending_count() > 0
+                and not forms.alert(
+                    u"Rows this hides drop out of the grid, and any unsaved "
+                    u"edits on them are discarded. Save first to keep them. "
+                    u"Continue?", yes=True, no=True)):
+            self.build_pane()  # put the ticks back
+            return
+        after = (lambda: self.status(message)) if message else None
+        self.later(lambda: self.load_schedule(model.schedule_id,
+                                              keep_edits_from=model,
+                                              after=after, options=new),
+                   DispatcherPriority.ContextIdle)
+
     # ----- refresh -------------------------------------------------------------
 
     def on_refresh(self, sender, args):
@@ -861,7 +1051,8 @@ class MainWindow(forms.WPFWindow):
         self.MainGrid.CommitEdit(DataGridEditingUnit.Row, True)
         old = self.model
         self.later(lambda: self.load_schedule(old.schedule_id,
-                                              keep_edits_from=old),
+                                              keep_edits_from=old,
+                                              options=self.options.copy()),
                    DispatcherPriority.ContextIdle)
 
     # ----- save ----------------------------------------------------------------
@@ -1002,25 +1193,13 @@ class MainWindow(forms.WPFWindow):
             self.update_buttons()
 
     def on_schedule_activated(self, schedule_id, name):
-        """Revit made another editable schedule active: follow it when
-        Sync is on."""
-        if self.busy or self.locked:
-            return
-        if self.model is not None and schedule_id == self.model.schedule_id:
-            return
-        if not any(sid == schedule_id for sid, _ in self.schedules):
+        """Revit made a schedule active. Only the dropdown changes what the
+        editor shows, so this just keeps the dropdown's list complete (a
+        schedule made after the window opened)."""
+        if self.schedules and not any(sid == schedule_id
+                                      for sid, _ in self.schedules):
             self.schedules.append((schedule_id, name))
             self.schedules.sort(key=lambda item: item[1].lower())
-        if not self.SyncBox.IsChecked:
-            return  # Sync off: the dropdown decides
-        if self.model is not None and self.model.pending_count() > 0:
-            self.show_banner(
-                u"Revit is now showing '{0}'. Switch the editor to it? Your "
-                u"{1} would be discarded.".format(
-                    name, _plural(self.model.pending_count(), u"unsaved edit")),
-                action=(u"Switch", lambda: self.load_schedule(schedule_id)))
-            return
-        self.load_schedule(schedule_id)
 
     # ----- closing -------------------------------------------------------------
 

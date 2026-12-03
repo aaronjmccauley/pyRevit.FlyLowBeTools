@@ -20,7 +20,7 @@ every instance" off). Public methods that take a row index take a display
 row; the `_name` helpers work on element rows. Result.keys are element
 keys; `display_keys()` maps them to grid rows.
 """
-from schedule_master import config
+from schedule_master import config, qa
 from schedule_master import values as V
 from schedule_master.series import line_filler
 
@@ -65,12 +65,22 @@ def full_rows(selected, n_cols):
 
 
 class Column(object):
-    """One visible schedule field."""
+    """One grid column: a schedule field (visible or hidden), a parameter
+    added from the pane (`extra`, tool only), or one of the tool's own
+    read-only columns (`virtual`: In schedule, Scheme)."""
 
     def __init__(self, index, heading, field_id=None, param_id=None,
                  is_type=False, kind=V.KIND_NONE, lock_reason=None,
-                 is_count=False):
+                 is_count=False, key=None):
         self.index = index
+        # Identity across reloads (refresh, pane and filter changes).
+        if key is None and field_id is not None:
+            key = u"f{0}".format(field_id)
+        self.key = key
+        self.extra = False         # added from the parameter pane
+        self.hidden_field = False  # a schedule field marked hidden
+        self.virtual = False       # the tool's own column (In schedule...)
+        self.shown = True          # shown in the grid (pane check)
         self.is_count = is_count  # Revit "Count" field: shows the group size
         self.spec = None          # unit spec TypeId for doubles (set by reader)
         self.field_type = u""     # ScheduleFieldType name (set by reader)
@@ -105,7 +115,9 @@ class Row(object):
         self.cells = cells or []
         self.owner = owner
         self.in_group = in_group
-        self.left = False  # no longer passes the schedule's filters
+        self.left = False  # not listed by the Revit schedule
+        # Why the schedule doesn't list it (filter labels, other scheme).
+        self.excluded = []
         self.gone = False  # deleted from the model by a save
         # Values of the schedule's sort/group fields; rows with equal keys
         # share a display row when the grid isn't itemized.
@@ -230,6 +242,15 @@ class TableModel(object):
         for r, row in enumerate(rows):
             if row.type_id is not None:
                 self._type_rows.setdefault(row.type_id, []).append(r)
+        self.schedule_uid = None   # the schedule's UniqueId
+        # QA/QC view (set by the reader; see qa.py).
+        self.filters = []          # [{"index", "label"}] schedule filters
+        self.disabled = set()      # filter indexes switched off
+        self.available = []        # parameters the pane can add
+        self.is_area = False       # an Areas schedule
+        self.all_areas = False     # showing every area, across schemes
+        self.area_scheme = u""
+        self.listed_count = None   # elements the Revit schedule lists
         self.itemized = True
         self.groups = []
         self._group_of = []
@@ -245,7 +266,9 @@ class TableModel(object):
         else:
             index, groups = {}, []
             for r, row in enumerate(self.rows):
-                key = row.group_key
+                # Rows the schedule doesn't list never merge with rows it
+                # does.
+                key = (row.group_key, row.left)
                 if key not in index:
                     index[key] = len(groups)
                     groups.append([])
@@ -340,7 +363,7 @@ class TableModel(object):
             lines.append(u"Owned by {0}. Edits may be skipped at save."
                          .format(row.owner))
         if row.left and not row.gone:
-            lines.append(u"No longer in this schedule. Refresh to remove.")
+            lines.append(qa.exclusion_text(row.excluded))
         if column.is_type and not reason:
             count = self.type_row_count(r)
             lines.append(u"Type parameter: affects {0} row(s) here and every "
@@ -422,6 +445,8 @@ class TableModel(object):
     def row_label(self, r):
         """Short text naming an element row (first non-blank value)."""
         for c, column in enumerate(self.columns):
+            if column.virtual:
+                continue
             text = self.cell(r, c).text
             if text and not column.is_count and text != u"(calculated)":
                 return text
@@ -868,10 +893,26 @@ class TableModel(object):
             for r, row in enumerate(self.rows):
                 left = row.element_id not in present_ids
                 if left != row.left:
-                    row.left = left
+                    self.set_left(r, left)
                     result.keys.update(self._row_keys(r))
         self.clear_history()
         return result
+
+    def in_schedule_column(self):
+        for c, column in enumerate(self.columns):
+            if column.key == qa.IN_SCHEDULE_KEY:
+                return c
+        return None
+
+    def set_left(self, r, left, reasons=None):
+        """Mark whether the Revit schedule lists element row r, keeping the
+        In schedule column in step."""
+        row = self.rows[r]
+        row.left = bool(left)
+        row.excluded = list(reasons or []) if left else []
+        c = self.in_schedule_column()
+        if c is not None:
+            row.cells[c].text = u"No" if left else u"Yes"
 
     def mark_conflicts(self, conflicts):
         """Mark items as conflicts: {item key: current model text}."""
@@ -900,12 +941,12 @@ class TableModel(object):
         dropped) counts.
         """
         rows_by_uid = dict((row.unique_id, r) for r, row in enumerate(self.rows))
-        cols_by_field = dict((col.field_id, c)
-                             for c, col in enumerate(self.columns))
+        cols_by_key = dict((col.key, c) for c, col in enumerate(self.columns)
+                           if col.key is not None)
         kept = conflicts = dropped = 0
         for (r, c), edit in old.edits.items():
             new_r = rows_by_uid.get(old.rows[r].unique_id)
-            new_c = cols_by_field.get(old.columns[c].field_id)
+            new_c = cols_by_key.get(old.columns[c].key)
             if new_r is None or new_c is None or self._lock(new_r, new_c):
                 dropped += 1
                 continue

@@ -11,6 +11,7 @@ What each program we build tools around is **documented** to do, written down on
 | Rhino (PBR materials, scripting, rendering) | [rhino.md](rhino.md) |
 | pyRevit (bundles, engines, install, helpers) | [pyrevit.md](pyrevit.md) |
 | Revit families in a model (preview images, drag and drop, placing) | [revit-families.md](revit-families.md) |
+| Revit schedules (fields, filters, area schedules) | [revit-schedules.md](revit-schedules.md) |
 
 ## The rule
 
