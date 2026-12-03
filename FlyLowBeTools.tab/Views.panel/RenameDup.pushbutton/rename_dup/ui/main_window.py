@@ -163,6 +163,9 @@ class MainWindow(forms.WPFWindow):
         self.ModeDuplicate.Checked += self.on_changed
         self.ModeRename.Checked += self.on_changed
         self.CopiesBox.TextChanged += self.on_changed
+        self.CopiesBox.PreviewKeyDown += self.on_copies_key
+        self.CopiesUp.Click += self.on_copies_up
+        self.CopiesDown.Click += self.on_copies_down
         for name in ("ViewDup", "ViewDetail", "ViewDep", "SheetEmpty",
                      "SheetDetail"):
             getattr(self, name).Checked += self.on_changed
@@ -605,6 +608,26 @@ class MainWindow(forms.WPFWindow):
 
     # ----- events -------------------------------------------------------------
 
+    def _step_copies(self, delta):
+        # Setting Text fires TextChanged, which refreshes the preview.
+        self.CopiesBox.Text = u"{0}".format(
+            plan.step_copies(self.CopiesBox.Text, delta))
+        self.CopiesBox.CaretIndex = len(self.CopiesBox.Text)
+
+    def on_copies_up(self, sender, args):
+        self._step_copies(1)
+
+    def on_copies_down(self, sender, args):
+        self._step_copies(-1)
+
+    def on_copies_key(self, sender, args):
+        if args.Key == Key.Up:
+            self._step_copies(1)
+            args.Handled = True
+        elif args.Key == Key.Down:
+            self._step_copies(-1)
+            args.Handled = True
+
     def on_changed(self, sender, args):
         if not self.loading:
             self.fix = False
@@ -836,6 +859,8 @@ class MainWindow(forms.WPFWindow):
             context = "items"
         elif self.PreviewGrid.IsKeyboardFocusWithin:
             context = "preview"
+        elif self.CopiesBox.IsKeyboardFocusWithin:
+            context = "copies"
         else:
             context = None
         self.HintText.Text = hints.hint(context)

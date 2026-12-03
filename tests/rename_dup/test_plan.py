@@ -405,3 +405,20 @@ def test_typed_name_on_copied_view():
     rows = plan.build(items, s, existing(items),
                       manual={u"10:1:v5": u"Level 1 Enlarged"})
     assert rows[1]["new"] == u"Level 1 Enlarged"
+
+
+def test_step_copies_up_and_down():
+    assert plan.step_copies(u"1", 1) == 2
+    assert plan.step_copies(u" 3 ", -1) == 2
+
+
+def test_step_copies_stays_in_range():
+    assert plan.step_copies(u"1", -1) == 1
+    assert plan.step_copies(u"0", -1) == 1
+    assert plan.step_copies(plan.MAX_COPIES, 1) == plan.MAX_COPIES
+    assert plan.step_copies(u"99", -1) == plan.MAX_COPIES
+
+
+def test_step_copies_bad_text_resets_to_one():
+    assert plan.step_copies(u"", 1) == 1
+    assert plan.step_copies(u"abc", -1) == 1
