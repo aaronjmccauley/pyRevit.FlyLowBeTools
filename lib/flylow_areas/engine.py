@@ -752,13 +752,36 @@ class Engine(object):
                 .format(space.uv.U, space.uv.V, gaps, len(space.closed)))
 
     def _tag(self, area, uv):
+        """Tag the area with no leader, its head on the area's own point."""
         try:
-            self.doc.Create.NewAreaTag(self.view, area, uv)
+            tag = self.doc.Create.NewAreaTag(self.view, area, uv)
             self.tag_ok = True
         except Exception as err:
             self.tag_ok = False
             self._detail(u"Couldn't tag areas (is an area tag family "
                          u"loaded?): {0}".format(err))
+            return
+        try:
+            point = area.Location.Point
+        except Exception:
+            point = XYZ(uv.U, uv.V, self.z)
+        try:
+            tag.HasLeader = False
+        except Exception as err:
+            self._detail(u"Couldn't turn off tag leaders: {0}".format(err))
+        # NewAreaTag can leave the head far from its area; put it back.
+        try:
+            tag.TagHeadPosition = XYZ(point.X, point.Y,
+                                      tag.TagHeadPosition.Z)
+        except Exception:
+            try:
+                here = tag.Location.Point
+                ElementTransformUtils.MoveElement(
+                    self.doc, tag.Id,
+                    XYZ(point.X - here.X, point.Y - here.Y, 0))
+            except Exception as err:
+                self._detail(u"Couldn't move a tag onto its area: {0}"
+                             .format(err))
 
     def _detail(self, text):
         if text not in self.details:
