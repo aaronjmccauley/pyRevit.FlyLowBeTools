@@ -25,8 +25,8 @@ XAML = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 MODE_TEXT = {
     "click": u"Place Areas: after Run, click inside each space on the plan. "
              u"Esc finishes.",
-    "all": u"Place All: after Run, every enclosed space on this level gets "
-           u"boundaries and an area.",
+    "all": u"Place All: after Run, every enclosed space in this view's crop "
+           u"gets boundaries and an area.",
 }
 
 
@@ -96,10 +96,12 @@ class SettingsWindow(forms.WPFWindow):
             _tag(self.SchemeBox)))
         _fill(self.ExteriorBox, R.EXTERIOR, rules["exterior"])
         _fill(self.InteriorBox, R.INTERIOR, rules["interior"])
+        self.TagBox.IsChecked = rules["tag"]
 
     def _current_rules(self):
         return {"exterior": _tag(self.ExteriorBox),
-                "interior": _tag(self.InteriorBox)}
+                "interior": _tag(self.InteriorBox),
+                "tag": bool(self.TagBox.IsChecked)}
 
     def on_scheme(self, sender, args):
         # Keep what was picked for the old scheme for this session.

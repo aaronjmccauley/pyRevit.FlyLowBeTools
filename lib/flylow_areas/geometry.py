@@ -418,3 +418,49 @@ def uncovered(new, existing, tol=JOIN_TOL, min_length=JOIN_TOL):
         pieces.append((cursor, length))
     return [Seg.line(add(new.p0, mul(d, a)), add(new.p0, mul(d, b)),
                      new.tag) for a, b in pieces]
+
+
+# ----- snapping onto lines already drawn -----------------------------------------
+
+def _snap_point(p, existing, tol):
+    """p moved onto the nearest existing line end or line within tol."""
+    best, best_d = None, tol
+    for e in existing:
+        for q in (e.p0, e.p1):
+            d = dist(p, q)
+            if d <= best_d:
+                best, best_d = q, d
+    if best is not None:
+        return best
+    for e in existing:
+        if e.kind != "line":
+            continue
+        v = sub(e.p1, e.p0)
+        length = math.hypot(v[0], v[1])
+        if length < TOL:
+            continue
+        d = unit(v)
+        t = dot(sub(p, e.p0), d)
+        if -tol <= t <= length + tol:
+            q = add(e.p0, mul(d, max(0.0, min(length, t))))
+            gap = dist(p, q)
+            if gap <= best_d:
+                best, best_d = q, gap
+    return best if best is not None else p
+
+
+def snap_ends(pieces, existing, tol=JOIN_TOL * 4):
+    """New line pieces with each end pulled exactly onto a line that is
+    already drawn, when it lands within tol of one. Revit only closes an
+    area where lines really touch, so a T-junction that misses an existing
+    boundary by a hair would leave the area open. Arcs pass through."""
+    out = []
+    for seg in pieces:
+        if seg.kind != "line" or not existing:
+            out.append(seg)
+            continue
+        p0 = _snap_point(seg.p0, existing, tol)
+        p1 = _snap_point(seg.p1, existing, tol)
+        if dist(p0, p1) > TOL:
+            out.append(seg.with_ends(p0, p1))
+    return out

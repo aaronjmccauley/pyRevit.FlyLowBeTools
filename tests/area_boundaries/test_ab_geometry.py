@@ -131,3 +131,23 @@ def test_point_at_arc_midpoint():
 def test_offsets_must_match():
     with pytest.raises(ValueError):
         G.offset_loop(rect(0, 0, 1, 1), [0])
+
+
+def test_snap_ends_onto_existing_line_and_end():
+    existing = [Seg.line((0, 0), (10, 0.002))]   # drawn a hair off
+    pieces = [Seg.line((5, 5), (5, 0)), Seg.line((0.003, 5), (0.003, 0))]
+    out = G.snap_ends(pieces, existing)
+    # T onto the line: lands exactly on it
+    p = out[0].p1
+    assert abs(G.cross(G.unit(G.sub(existing[0].p1, existing[0].p0)),
+                       G.sub(p, existing[0].p0))) < 1e-12
+    # Near an end: takes the end itself
+    assert out[1].p1 == (0.0, 0.0)
+    # Far ends stay put
+    assert out[0].p0 == (5.0, 5.0)
+
+
+def test_snap_ends_leaves_clear_gaps_alone():
+    existing = [Seg.line((0, 0), (10, 0))]
+    out = G.snap_ends([Seg.line((5, 5), (5, 1))], existing)
+    assert out[0].p1 == (5.0, 1.0)

@@ -16,7 +16,10 @@ def plural(n, word, many=None):
 def summary(counts):
     """Report lines from a run's counts dict."""
     lines = [
-        u"Placed {0}.".format(plural(counts.get("areas", 0), u"area")),
+        u"Placed {0}{1}.".format(
+            plural(counts.get("areas", 0), u"area"),
+            u", {0} tagged".format(counts["tags"]) if counts.get("tags")
+            else u""),
         u"Added {0}; skipped {1} already drawn.".format(
             plural(counts.get("lines", 0), u"boundary line"),
             counts.get("lines_skipped", 0)),

@@ -12,6 +12,8 @@ Status and source rules: see [README.md](README.md).
 | `Document.Create.NewAreaBoundaryLine(sketchPlane, curve, areaView)` draws an area boundary line in an area plan and returns a `ModelCurve`. | Verified | [NewAreaBoundaryLine](https://help.autodesk.com/cloudhelp/2026/ENU/Revit-API-MainReference/files/html/0a905433-bd87-58d5-903b-344c47ad2519.htm) (Official) | 2026-12-03 |
 | `Document.Create.NewArea(areaView, uv)` places an area at a point "which lies in the enclosed region of AreaBoundaryLines". | Verified | [NewArea](https://help.autodesk.com/cloudhelp/2026/ENU/Revit-API-MainReference/files/html/e7aa9e51-49c2-19b0-9a5b-c1f3ae6a9a1b.htm) (Official) | 2026-12-03 |
 | Boundary lines made with `NewAreaBoundaryLine` are plain sketch lines, not tied to the walls they were measured from, so they don't move when a wall moves. | Inferred (the method takes a bare curve and no wall; nothing on the page mentions a link) | | 2026-12-03 |
+| `Document.Create.NewAreaTag(areaView, area, uv)` tags an area with the default area tag type. | Inferred (method name and signature from memory; not on a page read here); Area Boundaries 1.2.0 uses it and reports a failure | | 2026-12-03 |
+| `View.GetCropRegionShapeManager().GetCropShape()` returns the crop region as curve loops in model coordinates; `View.CropBox` (with its Transform) is the rectangular fallback. | Inferred | | 2026-12-03 |
 | An area placed where the lines don't close gets an area of 0 (Revit's "Not Enclosed"). | Inferred (matches the UI; Area Boundaries checks `Area > 0` and deletes the area otherwise) | | 2026-12-03 |
 
 ## 2. The room engine (finding the walls around a point)

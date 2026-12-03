@@ -23,7 +23,8 @@ INTERIOR = (
     ("centerline", u"Centerline"),
     ("both_faces", u"Face (both sides)"),
 )
-DEFAULTS = {"exterior": "exterior_face", "interior": "centerline"}
+DEFAULTS = {"exterior": "exterior_face", "interior": "centerline",
+            "tag": True}
 
 _FRACTION = {
     "interior_face": 0.0,   # the face the room sees
@@ -49,6 +50,8 @@ def clean(rules):
             out["exterior"] = rules["exterior"]
         if rules.get("interior") in dict(INTERIOR):
             out["interior"] = rules["interior"]
+        if isinstance(rules.get("tag"), bool):
+            out["tag"] = rules["tag"]
     return out
 
 
