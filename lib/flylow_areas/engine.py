@@ -1,13 +1,15 @@
 # -*- coding: utf-8 -*-
 """Area Boundaries engine: Revit side. IronPython only.
 
-For each space (a click, or a circuit in place-all):
-1. In a throwaway transaction, take the room already in the space (same
-   level and phase) or place a temporary one in the area plan's phase,
-   and read its Finish boundary: each edge sits on the face of the wall
-   that looks into the room, and names the wall (or link) behind it.
-2. Roll that back. Convert the edges to flylow_areas.geometry segments,
-   push each one out by the rule for its wall, and re-close the corners.
+1. Once per run, in a throwaway transaction: stand the design options the
+   plan shows in for the primary ones (flylow_areas.options), clear the
+   level's rooms, and place a temporary room in every plan circuit of the
+   plan's phase. Read each one's Finish boundary: each edge sits on the
+   face of the wall that looks into the room, and names the wall (or
+   link) behind it. Roll all of that back.
+2. For each space (a click finds the space holding the point; Place All
+   takes every one), push each edge out by the rule for its wall and
+   re-close the corners (flylow_areas.geometry).
 3. Cut out any stretch already drawn as an area boundary line, draw the
    rest, place an area unless the space already has one, and stamp the
    chosen parameter values on it.
@@ -18,6 +20,7 @@ import clr
 
 from Autodesk.Revit.DB import (
     Arc, BuiltInCategory, BuiltInParameter, CheckoutStatus, ElementId,
+    ElementTransformUtils,
     FailureProcessingResult, FailureSeverity, FilteredElementCollector,
     IFailuresPreprocessor, Line, RevitLinkInstance, SketchPlane,
     SpatialElementBoundaryLocation, SpatialElementBoundaryOptions,
@@ -25,8 +28,9 @@ from Autodesk.Revit.DB import (
     UV, ViewPlan, Wall, WallFunction, WorksharingUtils, XYZ,
 )
 import System
+from System.Collections.Generic import List
 
-from flylow_areas import APP_NAME, geometry as G, rules as R
+from flylow_areas import APP_NAME, geometry as G, options as O, rules as R
 
 # Parameters never offered in the window: set elsewhere or risky to stamp.
 SKIP_PARAMS = ("AREA_TYPE", "ELEM_PARTITION_PARAM", "AREA_SCHEME_ID")
@@ -90,6 +94,17 @@ def _id_int(eid):
         return eid.Value          # Revit 2024+
     except AttributeError:
         return eid.IntegerValue
+
+
+def _option_set(option):
+    """Id of a design option's option set, or None if it can't be read."""
+    try:
+        pid = option.get_Parameter(BuiltInParameter.OPTION_SET_ID)
+        if pid is not None:
+            return _id_int(pid.AsElementId())
+    except Exception:
+        pass
+    return None
 
 
 def view_phase(doc, view):
@@ -256,12 +271,20 @@ def to_curve(seg, z):
 # ----- the run ------------------------------------------------------------------
 
 class Space(object):
-    """One space to process: a point, and in place-all its circuit's point
-    so the circuit can be found again inside each throwaway transaction."""
+    """One enclosed space: a point inside it and its outer boundary, as
+    geometry Segs whose tag holds each edge's outward offset."""
 
-    def __init__(self, uv, from_circuit=False):
+    def __init__(self, uv, loop):
         self.uv = uv
-        self.from_circuit = from_circuit
+        self.loop = loop
+        self.polygon = G.sample(loop)
+        self.area = abs(G.polygon_area(self.polygon))
+
+
+BOUNDING_CATEGORIES = (
+    BuiltInCategory.OST_Walls, BuiltInCategory.OST_RoomSeparationLines,
+    BuiltInCategory.OST_Columns, BuiltInCategory.OST_StructuralColumns,
+)
 
 
 class Engine(object):
@@ -280,7 +303,8 @@ class Engine(object):
         self.details = []
         self.sketch_plane = None
         self.z = 0.0
-        self.rooms = None       # placed rooms, read once
+        self.spaces = None      # every Space on the level, read once
+        self.option_note = None
         self.existing = self._existing_lines()
 
     # -- setup
@@ -306,133 +330,115 @@ class Engine(object):
         self.sketch_plane = plane
         self.z = plane.GetPlane().Origin.Z
 
-    def circuit_spaces(self):
-        """Every enclosed space on the level in the plan's phase."""
-        topo = self.doc.get_PlanTopology(self.level, self.phase)
-        spaces = []
-        for circuit in topo.Circuits:
-            try:
-                spaces.append(Space(circuit.GetPointInside(), True))
-            except Exception:
-                pass
-        return spaces
+    # -- step 1: borrow the room engine, once for the whole level
 
-    # -- step 1: borrow the room engine
-
-    def _probe(self, uv):
-        return XYZ(uv.U, uv.V, self.level.ProjectElevation + 1.0)
-
-    def _room_phase_ok(self, room):
-        """True when the room sits in the area plan's phase."""
-        pid = None
-        try:
-            pid = room.get_Parameter(BuiltInParameter.ROOM_PHASE).AsElementId()
-        except Exception:
-            pass
-        if pid is None or pid == ElementId.InvalidElementId:
-            pid = room.CreatedPhaseId
-        if pid is None or pid == ElementId.InvalidElementId:
-            return True         # can't tell: trust it
-        return pid == self.phase.Id
-
-    def _existing_room(self, uv):
-        """A placed room already in this space (same level and phase).
-
-        Its boundary is the one a temporary room would get, and a second
-        room in the same space would only be a redundant one."""
-        if self.rooms is None:
-            self.rooms = []
-            for room in FilteredElementCollector(self.doc).OfCategory(
-                    BuiltInCategory.OST_Rooms).WhereElementIsNotElementType():
-                try:
-                    if (room.Area > 0 and room.LevelId == self.level.Id
-                            and self._room_phase_ok(room)):
-                        self.rooms.append(room)
-                except Exception:
-                    pass
-        probe = self._probe(uv)
-        for room in self.rooms:
-            try:
-                if room.IsPointInRoom(probe):
-                    return room
-            except Exception:
-                pass
-        return None
-
-    def _room_at(self, space):
-        """A room in the plan's phase that fills the space, or None.
-
-        Uses an existing room if there is one; otherwise places a temporary
-        one (the caller's transaction is rolled back afterwards)."""
+    def read_spaces(self):
+        """Every enclosed space on the level, in the plan's phase and with
+        the design options the plan shows. Read once, in a throwaway
+        transaction that is rolled back, so the model is left untouched."""
+        if self.spaces is not None:
+            return self.spaces
         doc = self.doc
-        room = self._existing_room(space.uv)
-        if room is not None:
-            return room
-        if space.from_circuit:
-            room = self._room_in_circuit(space.uv)
-            if room is not None:
-                return room
-        room = doc.Create.NewRoom(self.level, space.uv)
-        if room is not None and self._room_phase_ok(room):
-            return room
-        # NewRoom(level, point) picked another phase: find the circuit in
-        # the plan's phase that holds the point instead.
-        if room is not None:
-            doc.Delete(room.Id)
-        probe = self._probe(space.uv)
-        topo = doc.get_PlanTopology(self.level, self.phase)
-        for circuit in list(topo.Circuits):
-            try:
-                candidate = doc.Create.NewRoom(
-                    doc.Create.NewRoom(self.phase), circuit)
-            except Exception:
-                continue
-            if candidate is None:
-                continue
-            if candidate.IsPointInRoom(probe):
-                return candidate
-            doc.Delete(candidate.Id)
-        return None
-
-    def _room_in_circuit(self, uv):
-        topo = self.doc.get_PlanTopology(self.level, self.phase)
-        for circuit in topo.Circuits:
-            try:
-                p = circuit.GetPointInside()
-            except Exception:
-                continue
-            if abs(p.U - uv.U) < 1e-6 and abs(p.V - uv.V) < 1e-6:
-                try:
-                    return self.doc.Create.NewRoom(
-                        self.doc.Create.NewRoom(self.phase), circuit)
-                except Exception:
-                    return None
-        return None
-
-    def _read_space(self, space):
-        """Outer boundary of the space as [(Seg, offset)], or None."""
-        t, _ = transaction(self.doc, u"temporary room")
+        t, _ = transaction(doc, u"temporary rooms")
         t.Start()
+        spaces = []
         try:
-            room = self._room_at(space)
-            if room is None or room.Area <= 0:
-                return None
+            self._stand_in_options()
+            self._clear_rooms()
+            doc.Regenerate()
+            topo = doc.get_PlanTopology(self.level, self.phase)
             options = SpatialElementBoundaryOptions()
             options.SpatialElementBoundaryLocation = \
                 SpatialElementBoundaryLocation.Finish
-            loops = []
-            for loop in room.GetBoundarySegments(options) or []:
-                segs = []
-                for bs in loop:
-                    offset = self._offset(bs)
-                    for seg in to_seg(bs.GetCurve(), offset):
-                        segs.append(seg)
-                if segs:
-                    loops.append(G.orient(segs))
-            return G.outer_loop(loops)
+            for circuit in list(topo.Circuits):
+                try:
+                    uv = circuit.GetPointInside()
+                    room = doc.Create.NewRoom(doc.Create.NewRoom(self.phase),
+                                              circuit)
+                except Exception:
+                    continue
+                if room is None or room.Area <= 0:
+                    continue
+                loop = self._outer_loop(room, options)
+                if loop:
+                    spaces.append(Space(uv, loop))
         finally:
             if t.HasStarted() and not t.HasEnded():
                 t.RollBack()
+        self.spaces = spaces
+        return spaces
+
+    def space_at(self, uv):
+        """The smallest space whose boundary holds the point, or None."""
+        p = (uv.U, uv.V)
+        hits = [s for s in self.read_spaces()
+                if G.point_in_polygon(p, s.polygon)]
+        return min(hits, key=lambda s: s.area) if hits else None
+
+    def _outer_loop(self, room, options):
+        loops = []
+        for loop in room.GetBoundarySegments(options) or []:
+            segs = []
+            for bs in loop:
+                segs.extend(to_seg(bs.GetCurve(), self._offset(bs)))
+            if segs:
+                loops.append(G.orient(segs))
+        return G.outer_loop(loops)
+
+    def _clear_rooms(self):
+        """Delete the rooms on this level (rolled back later) so every
+        circuit is free for a temporary room, with no redundant rooms."""
+        ids = []
+        for room in FilteredElementCollector(self.doc).OfCategory(
+                BuiltInCategory.OST_Rooms).WhereElementIsNotElementType():
+            try:
+                if room.LevelId == self.level.Id:
+                    ids.append(room.Id)
+            except Exception:
+                pass
+        for eid in ids:
+            try:
+                self.doc.Delete(eid)
+            except Exception:
+                pass
+
+    def _stand_in_options(self):
+        """Make main-model rooms see the design options the plan shows."""
+        doc = self.doc
+        visible = set()
+        records = []
+        for cat in BOUNDING_CATEGORIES:
+            for e in FilteredElementCollector(doc, self.view.Id).OfCategory(
+                    cat).WhereElementIsNotElementType():
+                visible.add(_id_int(e.Id))
+        for cat in BOUNDING_CATEGORIES:
+            for e in FilteredElementCollector(doc).OfCategory(
+                    cat).WhereElementIsNotElementType():
+                option = e.DesignOption
+                if option is None:
+                    continue
+                records.append({
+                    "id": _id_int(e.Id), "eid": e.Id,
+                    "option": _id_int(option.Id),
+                    "primary": bool(option.IsPrimary),
+                    "set": _option_set(option),
+                    "visible": _id_int(e.Id) in visible})
+        delete, copy = O.stand_in(records)
+        if not delete and not copy:
+            return
+        by_id = dict((r["id"], r["eid"]) for r in records)
+        if copy:
+            ids = List[ElementId]([by_id[i] for i in copy])
+            ElementTransformUtils.CopyElements(doc, ids, XYZ.Zero)
+        for i in delete:
+            try:
+                doc.Delete(by_id[i])
+            except Exception:
+                pass
+        names = sorted(set(
+            doc.GetElement(by_id[i]).DesignOption.Name for i in copy[:50]))
+        self.option_note = u"Used the plan's design option: {0}.".format(
+            u", ".join(names))
 
     def _offset(self, bs):
         """Outward distance for one boundary segment, from its wall."""
@@ -453,10 +459,10 @@ class Engine(object):
 
     def place(self, space):
         """Process one space. Returns a short status word for the caller."""
-        loop = self._read_space(space)
-        if not loop:
+        if space is None:
             self.counts["not_enclosed"] += 1
             return "not_enclosed"
+        loop = space.loop
         closed = G.offset_loop(loop, [s.tag or 0.0 for s in loop],
                                self.min_length)
         new = []
