@@ -35,19 +35,16 @@ The bottom-left corner of the window always shows the keys for what you have sel
 
 ### QA/QC: the side pane
 
-The pane on the left has three parts: Parameters, Hidden and Filters. Nothing in it ever changes the Revit schedule: its fields, filters, sorting and formatting stay as they are.
+The pane on the left has four groups, top to bottom: **Parameters (in schedule)**, **Parameters (hidden)**, **Filters** and **Parameters (not shown)**. Nothing in it ever changes the Revit schedule: its fields, filters, sorting and formatting stay as they are. Ticking a parameter never moves it: its group depends only on the schedule.
 
-**Parameters** (top) lists every instance and type parameter the schedule could show. Tick one to show it as a column, untick to hide it.
+- **Parameters (in schedule)**: the schedule's visible fields, in schedule order. Start ticked; untick to hide a column here.
+- **Parameters (hidden)**: the fields the schedule hides, often the ones it filters on. Start unticked; tick one to see it as a column. The schedule keeps it hidden. The group doesn't show when there are none.
+- **Parameters (not shown)**: every other instance and type parameter, by name, with a search box. Tick one to add it as a *tool only* column. It lives only in Schedule Master and is never added to the schedule, but you can edit and save its values. It stays in its place in the list, ticked.
+- Columns that aren't in the schedule have italic headers.
 
-- *in schedule*: a field of the schedule. Starts ticked.
-- *tool only*: a parameter you added. It lives only in Schedule Master and is never added to the schedule. You can still edit and save its values.
-- Columns that aren't in the schedule have italic headers. Type to search the list.
+**Filters** lists the schedule's own filters, all on when it opens. Untick one to also show the elements it leaves out. Those rows get a teal tint and **In schedule: No**; hover one to see which filter drops it. Edit them like any other row.
 
-**Hidden** (middle) lists the schedule's hidden fields on their own, often the ones it filters on, so they're easy to find when you QA/QC that schedule. They start unticked; tick one to see it as a column. The schedule keeps it hidden. The group doesn't show when the schedule has no hidden fields.
-
-**Filters** (bottom) lists the schedule's own filters, all on when it opens. Untick one to also show the elements it leaves out. Those rows get a teal tint and **In schedule: No**; hover one to see which filter drops it. Edit them like any other row.
-
-**Save & Update** only writes values to elements. An element joins the schedule by itself once its values pass the schedule's filters, and its In schedule flag turns to Yes after the save. For example: a schedule filters on *Is Unit? = Yes*. Untick that filter, tick *Is Unit?* under Hidden, set it to Yes on the missing areas, and save. They appear in the schedule.
+**Save & Update** only writes values to elements. An element joins the schedule by itself once its values pass the schedule's filters, and its In schedule flag turns to Yes after the save. For example: a schedule filters on *Is Unit? = Yes*. Untick that filter, tick *Is Unit?* under Parameters (hidden), set it to Yes on the missing areas, and save. They appear in the schedule.
 
 Turning a filter back on hides the rows it drops. If you have unsaved edits, the tool asks first, because edits on those rows are discarded.
 

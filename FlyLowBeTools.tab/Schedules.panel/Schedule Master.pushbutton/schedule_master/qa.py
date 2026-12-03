@@ -106,50 +106,60 @@ class ViewOptions(object):
         return bool(old.disabled - self.disabled)
 
 
+# Parameter pane groups, in the order the pane shows them (Filters sit
+# between "hidden" and "other").
+GROUP_SCHEDULE = "schedule"   # Parameters (in schedule)
+GROUP_HIDDEN = "hidden"       # Parameters (hidden)
+GROUP_OTHER = "other"         # Parameters (not shown): everything else
+
+
 def pane_items(available, columns):
     """Rows of the parameter pane.
 
     available: [{"key", "name", "param_id", "is_type"}] from the schedule's
     schedulable fields. columns: the model's columns. Returns
-    [{"key", "name", "tag", "checked", "column", "hidden"}] in the order:
-    the schedule's visible fields, its hidden fields, then every other
-    parameter by name. `column` is the model column index or None.
-    `hidden` marks the schedule's hidden fields, which the pane shows in
-    their own Hidden group.
+    [{"key", "name", "tag", "checked", "column", "group"}]: the schedule's
+    visible fields in schedule order, its hidden fields in schedule order,
+    then every other parameter by name. A parameter's group and place
+    depend only on the schedule, never on its tick, so ticking one (which
+    adds a tool-only column) never moves it. `column` is the model column
+    index, or None until the parameter is read.
     """
     by_key = {}
     for c, column in enumerate(columns):
         if column.key and not getattr(column, "virtual", False):
-            by_key[column.key] = c
-    seen, first, second, rest = set(), [], [], []
-    for c, column in enumerate(columns):
-        if getattr(column, "virtual", False) or not column.param_id:
-            continue
-        if column.key in seen:
-            continue
-        seen.add(column.key)
-        if column.extra:
-            tag = u"tool only"
-        elif column.hidden_field:
-            tag = u""  # its own group says so
-        else:
-            tag = u"in schedule"
-        if column.is_type:
+            by_key.setdefault(column.key, c)
+    seen, groups = set(), {GROUP_SCHEDULE: [], GROUP_HIDDEN: [],
+                           GROUP_OTHER: []}
+
+    def add(group, key, name, is_type, extra=False):
+        seen.add(key)
+        c = by_key.get(key)
+        tag = u"tool only" if extra else u""
+        if is_type:
             tag = (tag + u" · type") if tag else u"type"
-        item = {"key": column.key, "name": column.heading, "tag": tag,
-                "checked": bool(column.shown), "column": c,
-                "hidden": bool(column.hidden_field)}
-        (second if column.hidden_field else first).append(item)
-    for field in available:
-        if field["key"] in seen:
+        groups[group].append({
+            "key": key, "name": name, "tag": tag, "column": c,
+            "checked": c is not None and bool(columns[c].shown),
+            "group": group})
+
+    for column in columns:
+        if (getattr(column, "virtual", False) or not column.param_id
+                or column.extra or column.key in seen):
             continue
-        seen.add(field["key"])
-        rest.append({"key": field["key"], "name": field["name"],
-                     "tag": u"type" if field["is_type"] else u"",
-                     "checked": False, "column": by_key.get(field["key"]),
-                     "hidden": False})
-    rest.sort(key=lambda item: item["name"].lower())
-    return first + second + rest
+        add(GROUP_HIDDEN if column.hidden_field else GROUP_SCHEDULE,
+            column.key, column.heading, column.is_type)
+    for field in available:
+        if field["key"] not in seen:
+            add(GROUP_OTHER, field["key"], field["name"], field["is_type"],
+                extra=field["key"] in by_key)
+    for column in columns:  # a tool-only column the list didn't offer
+        if column.extra and column.key not in seen:
+            add(GROUP_OTHER, column.key, column.heading, column.is_type,
+                extra=True)
+    groups[GROUP_OTHER].sort(key=lambda item: item["name"].lower())
+    return (groups[GROUP_SCHEDULE] + groups[GROUP_HIDDEN]
+            + groups[GROUP_OTHER])
 
 
 def yesno_filter_label(f):

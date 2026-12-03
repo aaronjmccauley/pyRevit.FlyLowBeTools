@@ -94,63 +94,73 @@
                 <ColumnDefinition Width="*" MinWidth="300"/>
             </Grid.ColumnDefinitions>
 
-            <!-- Side pane: parameters on top, schedule filters below.
+            <!-- Side pane: parameter groups and the schedule's filters.
                  Nothing here ever changes the Revit schedule. -->
             <Border Grid.Column="0" Background="{DynamicResource Panel}"
                     BorderBrush="{DynamicResource Border}" BorderThickness="1">
                 <Grid Margin="8,6,8,8">
+                    <!-- Groups: Parameters (in schedule), Parameters (hidden),
+                         Filters, Parameters (not shown). A parameter's
+                         group never changes when it's ticked. -->
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="2*" MinHeight="80"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="6"/>
                         <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*" MinHeight="60"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*" MinHeight="80"/>
                     </Grid.RowDefinitions>
                     <DockPanel Grid.Row="0" Margin="0,0,0,4">
-                        <TextBlock Text="Parameters" FontWeight="SemiBold"/>
-                        <TextBlock x:Name="ParamCount" Margin="6,0,0,0" Style="{DynamicResource Muted}"
-                                   ToolTip="Tick a parameter to show it as a column. Columns you add live only in Schedule Master: they are never added to the Revit schedule."/>
+                        <TextBlock Text="Parameters (in schedule)" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="SchedCount" Margin="6,0,0,0" Style="{DynamicResource Muted}"
+                                   ToolTip="The schedule's visible fields. Untick to hide a column here; the schedule keeps it."/>
                     </DockPanel>
-                    <Grid Grid.Row="1" Margin="0,0,0,6">
-                        <TextBox x:Name="ParamSearch" TextChanged="on_param_search"/>
-                        <TextBlock x:Name="ParamSearchHint" Text="Find a parameter" Margin="8,0,0,0"
-                                   VerticalAlignment="Center" IsHitTestVisible="False"
-                                   Style="{DynamicResource Muted}"/>
-                    </Grid>
-                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto"
+                    <ScrollViewer Grid.Row="1" MaxHeight="180" VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel x:Name="ParamStack"/>
+                        <StackPanel x:Name="SchedStack"/>
                     </ScrollViewer>
                     <!-- The schedule's hidden fields: often what it filters on -->
-                    <DockPanel x:Name="HiddenHeader" Grid.Row="3" Margin="0,8,0,4">
-                        <TextBlock Text="Hidden" FontWeight="SemiBold"/>
+                    <DockPanel x:Name="HiddenHeader" Grid.Row="2" Margin="0,8,0,4">
+                        <TextBlock Text="Parameters (hidden)" FontWeight="SemiBold"/>
                         <TextBlock x:Name="HiddenCount" Margin="6,0,0,0" Style="{DynamicResource Muted}"
                                    ToolTip="Fields the Revit schedule has but hides, often the ones it filters on. Tick one to show it here; the schedule keeps it hidden."/>
                     </DockPanel>
-                    <ScrollViewer x:Name="HiddenScroll" Grid.Row="4" MaxHeight="150"
+                    <ScrollViewer x:Name="HiddenScroll" Grid.Row="3" MaxHeight="150"
                                   VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled">
                         <StackPanel x:Name="HiddenStack"/>
                     </ScrollViewer>
-                    <GridSplitter Grid.Row="5" Height="6" HorizontalAlignment="Stretch"
-                                  VerticalAlignment="Center" ResizeDirection="Rows"
-                                  Background="Transparent"/>
-                    <DockPanel Grid.Row="6" Margin="0,2,0,4">
+                    <DockPanel Grid.Row="4" Margin="0,8,0,4">
                         <TextBlock Text="Filters" FontWeight="SemiBold"/>
                         <TextBlock x:Name="FilterCount" Margin="6,0,0,0" Style="{DynamicResource Muted}"
                                    ToolTip="The schedule's own filters. Untick one to see the elements it leaves out. The Revit schedule keeps its filters."/>
                     </DockPanel>
-                    <Grid Grid.Row="7">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto"
+                    <Grid Grid.Row="5">
+                        <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled">
                             <StackPanel x:Name="FilterStack"/>
                         </ScrollViewer>
                         <TextBlock x:Name="FilterEmpty" TextWrapping="Wrap" VerticalAlignment="Top"
                                    Style="{DynamicResource Muted}" Text="No filters."/>
                     </Grid>
+                    <DockPanel Grid.Row="6" Margin="0,8,0,4">
+                        <TextBlock Text="Parameters (not shown)" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="ParamCount" Margin="6,0,0,0" Style="{DynamicResource Muted}"
+                                   ToolTip="Every other parameter. Tick one to add it as a column. Columns you add live only in Schedule Master: they are never added to the Revit schedule."/>
+                    </DockPanel>
+                    <Grid Grid.Row="7" Margin="0,0,0,6">
+                        <TextBox x:Name="ParamSearch" TextChanged="on_param_search"/>
+                        <TextBlock x:Name="ParamSearchHint" Text="Find a parameter" Margin="8,0,0,0"
+                                   VerticalAlignment="Center" IsHitTestVisible="False"
+                                   Style="{DynamicResource Muted}"/>
+                    </Grid>
+                    <ScrollViewer x:Name="ParamScroll" Grid.Row="8" VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="ParamStack"/>
+                    </ScrollViewer>
                 </Grid>
             </Border>
 

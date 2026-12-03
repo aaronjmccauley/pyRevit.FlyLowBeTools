@@ -119,31 +119,52 @@ def test_add_extra_once():
 
 # ----- parameter pane --------------------------------------------------------
 
-def test_pane_orders_schedule_then_hidden_then_the_rest():
-    model = make_model()
-    available = [
+def _available():
+    return [
         {"key": qa.field_key(-30, False), "name": u"area", "param_id": -30,
          "is_type": False},
         {"key": qa.field_key(55, False), "name": u"Is Unit?",
          "param_id": 55, "is_type": False},
         {"key": qa.field_key(-40, True), "name": u"Assembly", "param_id": -40,
          "is_type": True},
+        {"key": qa.field_key(-20, False), "name": u"Comments",
+         "param_id": -20, "is_type": False},
     ]
-    items = qa.pane_items(available, model.columns)
-    names = [i["name"] for i in items]
-    # Rest is sorted ignoring case.
-    assert names == [u"Name", u"Comments", u"Is Unit?", u"area",
-                     u"Assembly"]
+
+
+def test_pane_groups_in_schedule_hidden_then_not_shown():
+    model = make_model()
+    items = qa.pane_items(_available(), model.columns)
+    # Not shown is by name, ignoring case; the tool-only Comments column
+    # sits in its alphabetical place there, ticked.
+    assert [(i["group"], i["name"]) for i in items] == [
+        (qa.GROUP_SCHEDULE, u"Name"),
+        (qa.GROUP_HIDDEN, u"Is Unit?"),
+        (qa.GROUP_OTHER, u"area"),
+        (qa.GROUP_OTHER, u"Assembly"),
+        (qa.GROUP_OTHER, u"Comments"),
+    ]
     by_name = dict((i["name"], i) for i in items)
     assert by_name[u"Name"]["checked"] and by_name[u"Name"]["column"] == 1
-    # Hidden fields get their own group in the pane.
-    assert by_name[u"Is Unit?"]["hidden"]
-    assert by_name[u"Is Unit?"]["tag"] == u""
-    assert not by_name[u"Name"]["hidden"] and not by_name[u"area"]["hidden"]
     assert not by_name[u"Is Unit?"]["checked"]
+    assert by_name[u"Comments"]["checked"]
     assert by_name[u"Comments"]["tag"] == u"tool only"
     assert by_name[u"area"]["column"] is None
     assert by_name[u"Assembly"]["tag"] == u"type"
+
+
+def test_ticking_never_moves_a_parameter():
+    model = make_model()
+    before = [i["key"] for i in qa.pane_items(_available(), model.columns)]
+    for column in model.columns:
+        column.shown = not column.shown   # every tick flipped
+    after = [i["key"] for i in qa.pane_items(_available(), model.columns)]
+    assert before == after
+    # Removing the tool-only column (as before it was added) keeps the
+    # order too.
+    model.columns.pop()
+    again = [i["key"] for i in qa.pane_items(_available(), model.columns)]
+    assert again == before
 
 
 def test_pane_never_lists_the_tools_own_columns():
