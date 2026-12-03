@@ -1,0 +1,90 @@
+# Area Boundaries
+
+Place area boundary lines and areas from walls, so area plans stop being redrawn by hand. Click inside a space (or let it do every space on the level) and it draws a closed boundary on the face or centerline your rules pick, then places an area.
+
+Targets Revit 2025, pyRevit 6.4, IronPython 2.7, workshared models. Version 1.0.0. Design: the "Area Boundary Tool: pyRevit Spec" doc, including its Review notes.
+
+## Install
+
+Part of the FlyLowBeTools extension (see the repo README). It's the **Area Boundaries** pulldown on the **Areas** panel, in `FlyLowBeTools.tab/Areas.panel/Area Boundaries.pulldown`, with two buttons:
+
+- **Place Areas**: click inside spaces one at a time, Esc to finish.
+- **Place All**: every enclosed space on the area plan's level.
+
+The code lives in the shared package `lib/flylow_areas`. After pulling an update, click **FlyLow → Update & Reload**.
+
+## Use
+
+1. Open an area plan.
+2. Pick **Place Areas** or **Place All**. A window opens:
+
+```
+┌ Area Boundaries  v1.0.0 ───────────────────────┐
+│ Place Areas: after Run, click inside each ...  │
+│ ┌ Boundary rules ────────────────────────────┐ │
+│ │ Area scheme      [Rentable          ▾]     │ │
+│ │ Exterior walls   [Exterior face     ▾]     │ │
+│ │ Interior walls   [Centerline        ▾]     │ │
+│ └────────────────────────────────────────────┘ │
+│ ┌ Area parameters ───────────────────────────┐ │
+│ │ Stamped on every area this run places ...  │ │
+│ │ Comments         [                    ]    │ │
+│ │ Name             [                    ]    │ │
+│ └────────────────────────────────────────────┘ │
+│ Enter run · Esc cancel           [Run][Cancel] │
+│                               Fly Low, Be Cool │
+└────────────────────────────────────────────────┘
+```
+
+3. Press **Run** (or Enter). In Place Areas, the status bar reads "Click inside a space · Esc to finish". Each click draws that space's lines and area straight away.
+4. A summary shows areas placed, lines added and lines skipped (already drawn), plus anything that didn't work and who owns it.
+
+The whole run is one Revit undo step: **Ctrl+Z** takes it all back.
+
+### Boundary rules
+
+Each wall's **Function** (on its type) picks the setting:
+
+| Wall Function | Choices | Default |
+| --- | --- | --- |
+| Exterior | Exterior face · Interior face · Centerline | Exterior face |
+| Anything else | Centerline · Face (both sides) | Centerline |
+
+- **Face (both sides)**: each space keeps its own face of the wall, leaving a thin strip inside the wall with no area.
+- **Centerline**: one line per wall; the second space to be placed reuses the line that's already there.
+- Edges with no wall (room separation lines, columns) stay where they are.
+- Rules are remembered per area scheme (by name, so they carry across projects). Parameter values start blank every run.
+
+**Area scheme** lists the schemes that have an area plan on the open view's level. Picking another one draws into that scheme's plan; you still click in the open view.
+
+### Area parameters
+
+Every writable parameter of an area is listed (project and shared parameters too). Text and numbers take typed values, numbers in project units (`12' 6"` works); Yes/No is a three-state box whose starting dash means "leave alone". A blank field leaves that parameter alone, and only areas this run places are stamped. Area Type and Workset aren't offered.
+
+## How it works
+
+For each space:
+
+1. **Find the walls.** If a room already fills the space (same level, same phase as the area plan), use its boundary. Otherwise place a temporary room in the area plan's phase, inside a throwaway transaction that is rolled back. Boundaries are read at the walls' **finish** faces, so each edge sits on the face that looks into the space and names the wall behind it (through the link for a linked wall).
+2. **Offset and re-close.** Each edge moves outward by its rule: 0 (face the space sees), half the wall width (centerline) or the full width (far face). Then every pair of neighbouring edges is re-intersected so corners close even when the rules differ (exterior face meeting an interior centerline). Neighbours that run parallel at different offsets get a short jog line; an edge that the offsets swallow is dropped.
+3. **Skip what's drawn.** Any stretch already covered by an area boundary line in the plan (or drawn earlier in this run) is cut out, so shared centerlines are drawn once.
+4. **Draw and place.** Draw the remaining lines, place an area at the click unless an area already sits inside the new boundary, and stamp the parameter values.
+
+Place All reads the level's plan circuits (every enclosed region in the phase, including ones that already hold a room) and runs the same steps at a point inside each.
+
+The geometry is pure Python in `lib/flylow_areas/geometry.py`, tested in `tests/area_boundaries/`.
+
+## Limits
+
+- Only the outside loop of each space is used: an island inside a space (a free-standing column) doesn't make a hole in the area.
+- Boundary lines are plain lines. They don't follow walls that move later (a sync mode is a future idea).
+- "Interior face" and "Exterior face" mean the face toward and away from the space being placed, so they assume the space is inside the building.
+- Linked walls only count if the link is set to Room Bounding.
+- Lines already drawn are found through the plan view; if area boundaries are hidden in that view's Visibility/Graphics, duplicates may be drawn.
+- In a workshared model, a space whose lines would change an area someone else owns fails on its own and is listed with the owner; the rest carry on.
+
+API facts behind this, with sources: [docs/capabilities/revit-areas.md](capabilities/revit-areas.md).
+
+## Versions
+
+- **1.0.0** (2026-12-03): first version. Place Areas and Place All, two boundary rules, corner re-intersection, de-duplication, parameter stamping, workshared failure reporting.

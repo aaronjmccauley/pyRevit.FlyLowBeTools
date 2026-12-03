@@ -1,0 +1,84 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Area Boundaries"
+        Width="520" SizeToContent="Height" MaxHeight="760" MinWidth="440"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False" ResizeMode="CanResize"
+        FontFamily="Segoe UI" FontSize="12"
+        Background="{DynamicResource Bg}"
+        Foreground="{DynamicResource Fg}">
+    <Grid Margin="12,10,12,6">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock x:Name="ModeText" Grid.Row="0" Margin="0,0,0,8"
+                   Style="{DynamicResource Muted}" TextWrapping="Wrap"/>
+
+        <!-- Rules -->
+        <Border Grid.Row="1" Style="{DynamicResource Section}" Margin="0,0,0,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" Grid.ColumnSpan="2" Text="Boundary rules" Style="{DynamicResource Heading}"/>
+                <TextBlock Grid.Row="1" Text="Area scheme" Style="{DynamicResource Label}" Margin="0,0,12,6"/>
+                <ComboBox x:Name="SchemeBox" Grid.Row="1" Grid.Column="1" Margin="0,0,0,6"
+                          ToolTip="Which area scheme gets the boundaries and areas. Lists the schemes that have an area plan on this level; starts on the open view's scheme."/>
+                <TextBlock Grid.Row="2" Text="Exterior walls" Style="{DynamicResource Label}" Margin="0,0,12,6"/>
+                <ComboBox x:Name="ExteriorBox" Grid.Row="2" Grid.Column="1" Margin="0,0,0,6"
+                          ToolTip="Where the line goes on walls whose Function is Exterior. Exterior face is the side away from the space; Interior face is the side the space sees."/>
+                <TextBlock Grid.Row="3" Text="Interior walls" Style="{DynamicResource Label}" Margin="0,0,12,0"/>
+                <ComboBox x:Name="InteriorBox" Grid.Row="3" Grid.Column="1"
+                          ToolTip="Where the line goes on every other wall. Centerline: one line shared by both sides. Face (both sides): each space gets its own face, leaving a thin strip in the wall with no area."/>
+            </Grid>
+        </Border>
+
+        <!-- Area parameters -->
+        <Border Grid.Row="2" Style="{DynamicResource Section}">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="Area parameters" Style="{DynamicResource Heading}"/>
+                <TextBlock DockPanel.Dock="Top" Style="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,8"
+                           Text="Stamped on every area this run places. Leave a field blank to leave it alone."/>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="380">
+                    <Grid x:Name="ParamGrid">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" MaxWidth="200"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                    </Grid>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <!-- Hint (bottom-left) and buttons -->
+        <DockPanel Grid.Row="3" Margin="0,10,0,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button x:Name="RunButton" Content="Run" IsDefault="True" Style="{DynamicResource AccentButton}"
+                        ToolTip="Close this window and start placing. Enter does the same."/>
+                <Button x:Name="CancelButton" Content="Cancel" IsCancel="True" Margin="0"
+                        ToolTip="Close without placing anything. Esc does the same."/>
+            </StackPanel>
+            <TextBlock x:Name="HintText" VerticalAlignment="Center" FontSize="10"
+                       Foreground="{DynamicResource FgMuted}" IsHitTestVisible="False"/>
+        </DockPanel>
+
+        <TextBlock Grid.Row="4" Text="Fly Low, Be Cool"
+                   Foreground="{DynamicResource Tagline}"
+                   FontSize="10"
+                   HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                   Margin="0,6,0,0"
+                   IsHitTestVisible="False"/>
+    </Grid>
+</Window>
