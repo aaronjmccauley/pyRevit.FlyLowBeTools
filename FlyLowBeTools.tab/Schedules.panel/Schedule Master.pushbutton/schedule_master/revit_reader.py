@@ -5,7 +5,7 @@ import re
 from System.Diagnostics import Stopwatch
 
 from Autodesk.Revit.DB import (
-    BuiltInCategory, CheckoutStatus, FilteredElementCollector,
+    BuiltInCategory, Category, CheckoutStatus, FilteredElementCollector,
     ScheduleFieldType, ScheduleFilter, ScheduleSortOrder, SectionType,
     SpecTypeId, Transaction, UnitFormatUtils, ViewSchedule, WorksharingUtils,
 )
@@ -129,9 +129,53 @@ def _virtual_column(columns, key, heading, lock):
     return column
 
 
-def available_fields(doc, definition):
-    """Every instance or type parameter the schedule could show, for the
-    parameter pane: [{"key", "name", "param_id", "is_type"}]."""
+def _bound_param_ids(doc, definition):
+    """Ids of project/shared parameters bound to the schedule's category,
+    or None when the schedule has no single category."""
+    try:
+        category = Category.GetCategory(doc, definition.CategoryId)
+    except Exception:
+        category = None
+    if category is None:
+        return None
+    found = set()
+    iterator = doc.ParameterBindings.ForwardIterator()
+    while iterator.MoveNext():
+        try:
+            if iterator.Current.Categories.Contains(category):
+                found.add(eid_value(iterator.Key.Id))
+        except Exception:
+            continue
+    return found
+
+
+PRESENT_SAMPLE = 300
+
+
+def _present_param_ids(doc, elements):
+    """Ids of every parameter on a sample of the elements and their types."""
+    found, types = set(), set()
+    for element in elements[:PRESENT_SAMPLE]:
+        targets = [element]
+        type_id = element.GetTypeId()
+        if not is_invalid(type_id) and eid_value(type_id) not in types:
+            types.add(eid_value(type_id))
+            type_element = doc.GetElement(type_id)
+            if type_element is not None:
+                targets.append(type_element)
+        for target in targets:
+            for param in target.Parameters:
+                try:
+                    found.add(eid_value(param.Id))
+                except Exception:
+                    continue
+    return found
+
+
+def available_fields(doc, definition, elements=()):
+    """The instance or type parameters this schedule could show, for the
+    parameter pane: [{"key", "name", "param_id", "is_type"}]. Trimmed to
+    the schedule's category (see qa.trim_available)."""
     found = []
     for field in definition.GetSchedulableFields():
         field_type = field.FieldType
@@ -148,7 +192,10 @@ def available_fields(doc, definition):
             continue
         found.append({"key": qa.field_key(param_id, is_type), "name": name,
                       "param_id": param_id, "is_type": is_type})
-    return found
+    bound = _bound_param_ids(doc, definition)
+    present = _present_param_ids(doc, list(elements))
+    return qa.trim_available(found, bound or set(), present,
+                             category_known=bound is not None)
 
 
 def _filter_value_text(doc, field, schedule_filter):
@@ -538,7 +585,7 @@ def read_schedule(doc, schedule_id, options=None):
     model.schedule_uid = schedule.UniqueId
     model.filters = filters
     model.disabled = disabled
-    model.available = available_fields(doc, definition)
+    model.available = available_fields(doc, definition, elements)
     model.is_area = is_area
     model.all_areas = all_areas
     model.area_scheme = base_scheme
