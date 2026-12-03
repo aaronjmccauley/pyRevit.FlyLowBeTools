@@ -65,6 +65,17 @@ STATUSES = ("owned", "skipped", "invalid", "conflict", "unchanged", "ok")
 MAX_COPIES = 50
 
 
+def step_copies(text, delta):
+    """The copies count after the spinner arrows (or Up/Down keys) move it
+    by delta, kept between 1 and MAX_COPIES. Text that isn't a whole number
+    resets to 1."""
+    try:
+        value = int(u"{0}".format(text).strip())
+    except (TypeError, ValueError):
+        return 1
+    return max(1, min(MAX_COPIES, value + delta))
+
+
 def bad_chars(text):
     """The forbidden characters in text, each once, in order."""
     seen = []

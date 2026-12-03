@@ -71,6 +71,34 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+        <!-- Small up/down arrows beside a number box (Copies of each) -->
+        <Style x:Key="SpinButton" TargetType="RepeatButton">
+            <Setter Property="Width" Value="16"/>
+            <Setter Property="Height" Value="11"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Delay" Value="400"/>
+            <Setter Property="Interval" Value="80"/>
+            <Setter Property="Foreground" Value="{DynamicResource FgMuted}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="2">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ButtonHover}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ButtonPressed}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <Grid Margin="12,10,12,22">
@@ -167,6 +195,18 @@
                             <TextBlock Text="Copies of each" Width="90" Style="{DynamicResource Label}"/>
                             <TextBox x:Name="CopiesBox" Width="44" Text="1" HorizontalContentAlignment="Center"
                                      ToolTip="How many copies to make of every ticked item (1 to 50). Number or letter them with the {#} counter, or give some copies their own rules with a group."/>
+                            <StackPanel VerticalAlignment="Center" Margin="2,0,0,0">
+                                <RepeatButton x:Name="CopiesUp" Style="{DynamicResource SpinButton}" Margin="0,0,0,1"
+                                              ToolTip="One more copy (hold to keep counting). Up arrow in the box does the same.">
+                                    <Path Data="M0,4 L4,0 L8,4" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RepeatButton}}"
+                                          StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                                </RepeatButton>
+                                <RepeatButton x:Name="CopiesDown" Style="{DynamicResource SpinButton}"
+                                              ToolTip="One copy fewer, down to 1. Down arrow in the box does the same.">
+                                    <Path Data="M0,0 L4,4 L8,0" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RepeatButton}}"
+                                          StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                                </RepeatButton>
+                            </StackPanel>
                         </StackPanel>
                         <TextBlock x:Name="OptionsHint" Style="{DynamicResource Muted}"
                                    Text="Tick items on the left to see their options."/>

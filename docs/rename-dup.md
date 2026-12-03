@@ -4,7 +4,7 @@ Duplicate and rename Project Browser items in one window. Tick the views, sheets
 
 The usual job takes three steps: select items in the Project Browser, open Rename&Dup, type a suffix, then click Duplicate. The window remembers your last settings, so a repeat job is open and click.
 
-Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 1.2.1.
+Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 1.2.2.
 
 ## Install
 
@@ -19,7 +19,7 @@ After pulling an update, click pyRevit → **Reload**.
 │ Mode [Duplicate|Rename only]                                        │
 ├──────────────────────┬──────────────────────────────────────────────┤
 │ ITEMS                │ DUPLICATE OPTIONS                            │
-│ [Filter by name   ]  │  Copies of each [3]                          │
+│ [Filter by name   ]  │  Copies of each [3]⇕                         │
 │ [All kinds ▾] ☑Ticked│  Views   (•) Duplicate ( ) Detailing ( ) Dep │
 │ ☑ Level 1 - Plan     │  Groups  ☐ Swap selected ☐ Nested too        │
 │ ☑ Level 2 - Plan     ├──────────────────────────────────────────────┤
@@ -42,7 +42,7 @@ After pulling an update, click pyRevit → **Reload**.
    - Type in the filter box to search names. The kind dropdown narrows the list to views, sheets, legends, schedules, model groups or detail groups.
    - Select several rows and press **Space** to tick or untick them together. **Tick shown** and **Untick shown** act on the list as it's filtered.
 2. **Choose the mode.** **Duplicate** makes copies; **Rename only** renames the ticked items themselves.
-3. **Duplicate options.** **Copies of each** (1 to 50) makes several copies of every item. Below it, only the kinds you've ticked show up.
+3. **Duplicate options.** **Copies of each** (1 to 50) makes several copies of every item. Type a number, click the small up and down arrows beside the box (hold to keep counting), or press Up and Down while the box has focus; it never goes below 1. Below it, only the kinds you've ticked show up.
    - **Views, legends and schedules:** Duplicate, With Detailing or As Dependent. A row that Revit can't copy that way (for example a drafting view as dependent) is marked *Skipped* and doesn't stop the rest.
    - **Sheets:** Empty sheet or With sheet detailing, and **Placed views:** don't copy, Duplicate, With Detailing or As Dependent. Copying placed views always copies the sheet's detailing too, because Revit requires it. Legends and schedules aren't copied; the new sheet shows the same ones.
    - **Groups:** each copy is a new group type in the Project Browser, not placed in the model. See [Model and detail groups](#model-and-detail-groups).
@@ -157,6 +157,7 @@ The hint bottom-left says what the keys do where you are; hover the **?** beside
 | --- | --- |
 | Space | tick or untick the selected items |
 | Ctrl or Shift + click | select several rows |
+| Up / Down in Copies of each | add or take away one copy |
 | Double-click or F2 | type a name in the preview's New column |
 | Enter / Esc | keep / cancel the typed name |
 | Esc | close the window |
