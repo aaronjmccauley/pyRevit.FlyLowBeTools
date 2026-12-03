@@ -2,7 +2,7 @@
 
 A pyRevit tool that opens a Revit schedule in an Excel-style grid beside the model, for editing and for QA/QC: see what a schedule leaves out, add any parameter as a column, and fix the elements so they join the schedule, without ever changing the schedule itself. You can paste ranges from Excel, fill down, delete rows, undo, then review and save everything as **one Revit undo step**. It works in workshared models: it saves what it can and explains anything it skips.
 
-Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 3.0.0. It was called Schedule Editor up to v1.2.0.
+Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 3.1.0. It was called Schedule Editor up to v1.2.0.
 
 ## Install
 
@@ -35,18 +35,19 @@ The bottom-left corner of the window always shows the keys for what you have sel
 
 ### QA/QC: the side pane
 
-The pane on the left has two halves. Nothing in it ever changes the Revit schedule: its fields, filters, sorting and formatting stay as they are.
+The pane on the left has three parts: Parameters, Hidden and Filters. Nothing in it ever changes the Revit schedule: its fields, filters, sorting and formatting stay as they are.
 
 **Parameters** (top) lists every instance and type parameter the schedule could show. Tick one to show it as a column, untick to hide it.
 
 - *in schedule*: a field of the schedule. Starts ticked.
-- *hidden in schedule*: a field the schedule hides (often the one it filters on). Starts unticked; tick it to see it.
 - *tool only*: a parameter you added. It lives only in Schedule Master and is never added to the schedule. You can still edit and save its values.
 - Columns that aren't in the schedule have italic headers. Type to search the list.
 
+**Hidden** (middle) lists the schedule's hidden fields on their own, often the ones it filters on, so they're easy to find when you QA/QC that schedule. They start unticked; tick one to see it as a column. The schedule keeps it hidden. The group doesn't show when the schedule has no hidden fields.
+
 **Filters** (bottom) lists the schedule's own filters, all on when it opens. Untick one to also show the elements it leaves out. Those rows get a teal tint and **In schedule: No**; hover one to see which filter drops it. Edit them like any other row.
 
-**Save & Update** only writes values to elements. An element joins the schedule by itself once its values pass the schedule's filters, and its In schedule flag turns to Yes after the save. For example: a schedule filters on *Is Unit? = Yes*. Untick that filter, tick *Is Unit?* in the parameter list, set it to Yes on the missing areas, and save. They appear in the schedule.
+**Save & Update** only writes values to elements. An element joins the schedule by itself once its values pass the schedule's filters, and its In schedule flag turns to Yes after the save. For example: a schedule filters on *Is Unit? = Yes*. Untick that filter, tick *Is Unit?* under Hidden, set it to Yes on the missing areas, and save. They appear in the schedule.
 
 Turning a filter back on hides the rows it drops. If you have unsaved edits, the tool asks first, because edits on those rows are discarded.
 

@@ -903,12 +903,13 @@ class MainWindow(forms.WPFWindow):
         return box
 
     def fill_params(self):
+        """Parameters list, plus the schedule's hidden fields in their own
+        Hidden group between Parameters and Filters."""
         self.ParamStack.Children.Clear()
+        self.HiddenStack.Children.Clear()
         needle = self.ParamSearch.Text
-        shown = 0
+        hidden = [item for item in self.pane_items if item["hidden"]]
         for item in self.pane_items:
-            if item["checked"]:
-                shown += 1
             if not qa.matches(item, needle):
                 continue
             block = TextBlock()
@@ -921,9 +922,21 @@ class MainWindow(forms.WPFWindow):
                 block.Inlines.Add(tag)
             box = self._check(block, item["checked"],
                               self._param_handler(item))
-            self.ParamStack.Children.Add(box)
+            stack = self.HiddenStack if item["hidden"] else self.ParamStack
+            stack.Children.Add(box)
+        self.show_pane_counts()
+        has_hidden = Visibility.Visible if hidden else Visibility.Collapsed
+        self.HiddenHeader.Visibility = has_hidden
+        self.HiddenScroll.Visibility = has_hidden
+
+    def show_pane_counts(self):
+        items = self.pane_items
+        params = [i for i in items if not i["hidden"]]
+        hidden = [i for i in items if i["hidden"]]
         self.ParamCount.Text = u"{0} of {1} shown".format(
-            shown, len(self.pane_items))
+            sum(1 for i in params if i["checked"]), len(params))
+        self.HiddenCount.Text = u"{0} of {1} shown".format(
+            sum(1 for i in hidden if i["checked"]), len(hidden))
 
     def _param_handler(self, item):
         def handler(sender, args):
@@ -947,9 +960,7 @@ class MainWindow(forms.WPFWindow):
             self.adapter.set_column_shown(item["column"], checked)
             self.fill_rect = None
             self.FillHandle.Visibility = Visibility.Collapsed
-            self.ParamCount.Text = u"{0} of {1} shown".format(
-                sum(1 for i in self.pane_items if i["checked"]),
-                len(self.pane_items))
+            self.show_pane_counts()
             self.show_row_count()
             return
         if not checked:

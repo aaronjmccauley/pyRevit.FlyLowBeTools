@@ -62,6 +62,16 @@ def test_unknown_filter_type_falls_back_to_its_name():
     assert qa.filter_label(u"A", "Mystery", u"1") == u"A Mystery 1"
 
 
+def test_yes_no_filter_reads_yes_not_1():
+    f = {"name": u"Areas - Units", "type": "Equal", "value": u"1",
+         "label": u"Areas - Units equals 1"}
+    assert qa.yesno_filter_label(f) == u"Areas - Units equals Yes"
+    f["value"] = u"0"
+    assert qa.yesno_filter_label(f) == u"Areas - Units equals No"
+    f["value"] = u"x"
+    assert qa.yesno_filter_label(f) == u"Areas - Units equals 1"
+
+
 def test_exclusion_text_lists_reasons():
     text = qa.exclusion_text([u"Is Unit? equals Yes"])
     assert u"Not in the Revit schedule" in text
@@ -126,7 +136,10 @@ def test_pane_orders_schedule_then_hidden_then_the_rest():
                      u"Assembly"]
     by_name = dict((i["name"], i) for i in items)
     assert by_name[u"Name"]["checked"] and by_name[u"Name"]["column"] == 1
-    assert by_name[u"Is Unit?"]["tag"] == u"hidden in schedule"
+    # Hidden fields get their own group in the pane.
+    assert by_name[u"Is Unit?"]["hidden"]
+    assert by_name[u"Is Unit?"]["tag"] == u""
+    assert not by_name[u"Name"]["hidden"] and not by_name[u"area"]["hidden"]
     assert not by_name[u"Is Unit?"]["checked"]
     assert by_name[u"Comments"]["tag"] == u"tool only"
     assert by_name[u"area"]["column"] is None

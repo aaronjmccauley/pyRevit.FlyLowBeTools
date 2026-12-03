@@ -194,9 +194,12 @@ def read_filters(doc, definition):
             name = field.ColumnHeading or field.GetName()
         except Exception:
             name = u"(field)"
-        found.append({"index": i, "label": qa.filter_label(
-            name, str(schedule_filter.FilterType),
-            _filter_value_text(doc, field, schedule_filter))})
+        filter_type = str(schedule_filter.FilterType)
+        value = _filter_value_text(doc, field, schedule_filter)
+        found.append({"index": i, "name": name, "type": filter_type,
+                      "value": value,
+                      "field_id": schedule_filter.FieldId.IntegerValue,
+                      "label": qa.filter_label(name, filter_type, value)})
     return found
 
 
@@ -521,6 +524,14 @@ def read_schedule(doc, schedule_id, options=None):
                   reverse=descending)
     if all_areas:
         rows.sort(key=lambda row: _natural_key(row.cells[1].text))
+
+    # A Yes/No filter value reads as 0/1 when the field's unit type isn't
+    # known; the column's kind (from the elements) says it's Yes/No.
+    kinds = dict((col.field_id, col.kind) for col in columns
+                 if col.field_id is not None)
+    for f in filters:
+        if kinds.get(f["field_id"]) == V.KIND_YESNO:
+            f["label"] = qa.yesno_filter_label(f)
 
     model = TableModel(columns, rows, schedule.Name, schedule_id)
     model.set_itemized(definition.IsItemized)

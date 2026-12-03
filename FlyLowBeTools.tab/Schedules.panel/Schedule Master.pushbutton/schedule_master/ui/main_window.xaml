@@ -103,6 +103,8 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="2*" MinHeight="80"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="6"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*" MinHeight="60"/>
@@ -122,15 +124,26 @@
                                   HorizontalScrollBarVisibility="Disabled">
                         <StackPanel x:Name="ParamStack"/>
                     </ScrollViewer>
-                    <GridSplitter Grid.Row="3" Height="6" HorizontalAlignment="Stretch"
+                    <!-- The schedule's hidden fields: often what it filters on -->
+                    <DockPanel x:Name="HiddenHeader" Grid.Row="3" Margin="0,8,0,4">
+                        <TextBlock Text="Hidden" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="HiddenCount" Margin="6,0,0,0" Style="{DynamicResource Muted}"
+                                   ToolTip="Fields the Revit schedule has but hides, often the ones it filters on. Tick one to show it here; the schedule keeps it hidden."/>
+                    </DockPanel>
+                    <ScrollViewer x:Name="HiddenScroll" Grid.Row="4" MaxHeight="150"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="HiddenStack"/>
+                    </ScrollViewer>
+                    <GridSplitter Grid.Row="5" Height="6" HorizontalAlignment="Stretch"
                                   VerticalAlignment="Center" ResizeDirection="Rows"
                                   Background="Transparent"/>
-                    <DockPanel Grid.Row="4" Margin="0,2,0,4">
+                    <DockPanel Grid.Row="6" Margin="0,2,0,4">
                         <TextBlock Text="Filters" FontWeight="SemiBold"/>
                         <TextBlock x:Name="FilterCount" Margin="6,0,0,0" Style="{DynamicResource Muted}"
                                    ToolTip="The schedule's own filters. Untick one to see the elements it leaves out. The Revit schedule keeps its filters."/>
                     </DockPanel>
-                    <Grid Grid.Row="5">
+                    <Grid Grid.Row="7">
                         <ScrollViewer VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled">
                             <StackPanel x:Name="FilterStack"/>

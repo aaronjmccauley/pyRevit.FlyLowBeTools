@@ -111,9 +111,11 @@ def pane_items(available, columns):
 
     available: [{"key", "name", "param_id", "is_type"}] from the schedule's
     schedulable fields. columns: the model's columns. Returns
-    [{"key", "name", "tag", "checked", "column"}] in the order: the
-    schedule's visible fields, its hidden fields, then every other
+    [{"key", "name", "tag", "checked", "column", "hidden"}] in the order:
+    the schedule's visible fields, its hidden fields, then every other
     parameter by name. `column` is the model column index or None.
+    `hidden` marks the schedule's hidden fields, which the pane shows in
+    their own Hidden group.
     """
     by_key = {}
     for c, column in enumerate(columns):
@@ -129,13 +131,14 @@ def pane_items(available, columns):
         if column.extra:
             tag = u"tool only"
         elif column.hidden_field:
-            tag = u"hidden in schedule"
+            tag = u""  # its own group says so
         else:
             tag = u"in schedule"
         if column.is_type:
-            tag += u" · type"
+            tag = (tag + u" · type") if tag else u"type"
         item = {"key": column.key, "name": column.heading, "tag": tag,
-                "checked": bool(column.shown), "column": c}
+                "checked": bool(column.shown), "column": c,
+                "hidden": bool(column.hidden_field)}
         (second if column.hidden_field else first).append(item)
     for field in available:
         if field["key"] in seen:
@@ -143,9 +146,20 @@ def pane_items(available, columns):
         seen.add(field["key"])
         rest.append({"key": field["key"], "name": field["name"],
                      "tag": u"type" if field["is_type"] else u"",
-                     "checked": False, "column": by_key.get(field["key"])})
+                     "checked": False, "column": by_key.get(field["key"]),
+                     "hidden": False})
     rest.sort(key=lambda item: item["name"].lower())
     return first + second + rest
+
+
+def yesno_filter_label(f):
+    """Relabel a filter on a Yes/No field: '... equals 1' -> '... equals
+    Yes'. `f` is a filter dict from the reader; returns its label."""
+    value = f.get("value")
+    if value in (u"0", u"1"):
+        return filter_label(f["name"], f["type"],
+                            u"Yes" if value == u"1" else u"No")
+    return f["label"]
 
 
 def matches(item, needle):
