@@ -1,0 +1,98 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ColorSchemeCopy"
+        Width="520" SizeToContent="Height" MaxHeight="820" MinWidth="440"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False" ResizeMode="CanResize"
+        FontFamily="Segoe UI" FontSize="12"
+        Background="{DynamicResource Bg}"
+        Foreground="{DynamicResource Fg}">
+    <Grid Margin="12,10,12,6">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Source -->
+        <Border Grid.Row="0" Style="{DynamicResource Section}" Margin="0,0,0,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" Grid.ColumnSpan="2" Text="Copy from" Style="{DynamicResource Heading}"/>
+                <TextBlock Grid.Row="1" Text="Category" Style="{DynamicResource Label}" Margin="0,0,12,6"/>
+                <ComboBox x:Name="SourceGroupBox" Grid.Row="1" Grid.Column="1" Margin="0,0,0,6"
+                          ToolTip="Where the scheme lives, as in Revit's Edit Color Scheme list: an area scheme such as Areas (Rentable), Rooms or Spaces."/>
+                <TextBlock Grid.Row="2" Text="Scheme" Style="{DynamicResource Label}" Margin="0,0,12,0"/>
+                <ComboBox x:Name="SourceSchemeBox" Grid.Row="2" Grid.Column="1"
+                          ToolTip="The colour scheme to copy: its title, Color By parameter and every entry's value, colour, fill pattern and visibility, in use or not."/>
+                <TextBlock x:Name="SourceInfo" Grid.Row="3" Grid.Column="1" Margin="0,6,0,0"
+                           Style="{DynamicResource Muted}" TextWrapping="Wrap"/>
+            </Grid>
+        </Border>
+
+        <!-- Targets -->
+        <Border Grid.Row="1" Style="{DynamicResource Section}" Margin="0,0,0,10">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="Copy to" Style="{DynamicResource Heading}"/>
+                <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Scheme name" Style="{DynamicResource Label}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                    <TextBox x:Name="NameBox" Grid.Column="1"
+                             ToolTip="Name of the scheme in each target. A target that already has a scheme with this name gets that one updated; otherwise a new scheme is made. Starts as the source's name."/>
+                </Grid>
+                <TextBlock DockPanel.Dock="Top" Style="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,6"
+                           Text="Tick every category that should get the scheme."/>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="300">
+                    <StackPanel x:Name="TargetPanel"/>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <!-- Mode -->
+        <Border Grid.Row="2" Style="{DynamicResource Section}">
+            <StackPanel>
+                <TextBlock Text="Mode" Style="{DynamicResource Heading}"/>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                    <RadioButton x:Name="ReplaceRadio" Content="Replace" GroupName="Mode" IsChecked="True" Margin="0,0,16,0"
+                                 ToolTip="Each target ends up with exactly the source's entries. Unused entries the source doesn't have are removed."/>
+                    <RadioButton x:Name="MergeRadio" Content="Merge" GroupName="Mode"
+                                 ToolTip="Adds the source's values a target is missing and recolours values both have. Removes nothing."/>
+                </StackPanel>
+                <TextBlock x:Name="ModeText" Style="{DynamicResource Muted}" TextWrapping="Wrap"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Hint (bottom-left) and buttons -->
+        <DockPanel Grid.Row="3" Margin="0,10,0,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button x:Name="CopyButton" Content="Copy" IsDefault="True" Style="{DynamicResource AccentButton}"
+                        ToolTip="Copy the scheme to every ticked category. Enter does the same. Ctrl+Z afterwards undoes the whole copy."/>
+                <Button x:Name="CancelButton" Content="Cancel" IsCancel="True" Margin="0"
+                        ToolTip="Close without changing anything. Esc does the same."/>
+            </StackPanel>
+            <TextBlock x:Name="HintText" VerticalAlignment="Center" FontSize="10" TextWrapping="Wrap"
+                       Foreground="{DynamicResource FgMuted}" IsHitTestVisible="False"/>
+        </DockPanel>
+
+        <TextBlock Grid.Row="4" Text="Fly Low, Be Cool"
+                   Foreground="{DynamicResource Tagline}"
+                   FontSize="10"
+                   HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                   Margin="0,6,0,0"
+                   IsHitTestVisible="False"/>
+    </Grid>
+</Window>

@@ -1,0 +1,7 @@
+title: ColorSchemeCopy
+tooltip: >-
+  Copy a colour scheme to other area schemes, Rooms or Spaces: title,
+  Color By parameter and every entry's value, colour, fill pattern and
+  visibility, used or not. Replace (default) or Merge. One Revit undo
+  step. v0.1
+author: Aaron McCauley
