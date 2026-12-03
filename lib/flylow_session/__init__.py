@@ -10,7 +10,7 @@ until the windows are closed.
 Pure Python apart from the default AppDomain lookup, so pytest runs it.
 """
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 APP_NAME = "Update & Reload"
 

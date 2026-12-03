@@ -5,7 +5,10 @@ Run with CPython 3 and Pillow (off firm machines):
     python3 dev/make_reload_icon.py
 
 Writes icon.png (light ribbon) and icon.dark.png (dark ribbon), 96 x 96 px,
-transparent, in the colours from flylow_ui.palette.ICON_COLORS.
+transparent, in the colours from flylow_ui.palette.ICON_COLORS, plus
+update.png and update.dark.png: the same arrow with a solid dot in the
+top-right gap, shown while GitHub has updates waiting
+(flylow_session.watcher).
 """
 from __future__ import print_function
 
@@ -26,6 +29,9 @@ RADIUS = 33       # centre line of the arc
 GAP_START = -70   # degrees (PIL: 0 = 3 o'clock, clockwise); the open gap
 GAP_END = -20     # sits top right, the arrowhead at its leading end
 HEAD = 15         # arrowhead leg length
+DOT_CENTRE = (80, 16)   # top right, in the arrow's open gap
+DOT_RADIUS = 11
+DOT_CLEAR = 4           # transparent ring between the dot and the arrow
 TARGET = os.path.join(HERE, "..", "FlyLowBeTools.tab", "FlyLow.panel",
                       "Reload.pushbutton")
 
@@ -40,7 +46,7 @@ def _point(cx, cy, r, deg):
     return (cx + r * math.cos(a), cy + r * math.sin(a))
 
 
-def draw(color):
+def draw(color, dot=False):
     s = SCALE
     big = SIZE * s
     img = Image.new("RGBA", (big, big), (0, 0, 0, 0))
@@ -66,14 +72,25 @@ def draw(color):
                fill=color, width=w, joint="curve")
     d.ellipse((px - w / 2.0, py - w / 2.0, px + w / 2.0, py + w / 2.0),
               fill=color)
+    if dot:
+        dx, dy = DOT_CENTRE[0] * s, DOT_CENTRE[1] * s
+        clear = (DOT_RADIUS + DOT_CLEAR) * s
+        # Cut a clear ring first so the dot reads apart from the arrow.
+        mask = Image.new("L", (big, big), 0)
+        ImageDraw.Draw(mask).ellipse(
+            (dx - clear, dy - clear, dx + clear, dy + clear), fill=255)
+        img.paste((0, 0, 0, 0), (0, 0), mask)
+        r = DOT_RADIUS * s
+        d.ellipse((dx - r, dy - r, dx + r, dy + r), fill=color)
     return img.resize((SIZE, SIZE), Image.LANCZOS)
 
 
 def main():
     for name, hex_color in palette.ICON_COLORS.items():
-        path = os.path.join(TARGET, name)
-        draw(_rgba(hex_color)).save(path)
-        print("wrote", os.path.normpath(path))
+        for dot, stem in ((False, "icon"), (True, "update")):
+            path = os.path.join(TARGET, name.replace("icon", stem, 1))
+            draw(_rgba(hex_color), dot=dot).save(path)
+            print("wrote", os.path.normpath(path))
 
 
 if __name__ == "__main__":

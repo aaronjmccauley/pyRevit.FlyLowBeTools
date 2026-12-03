@@ -5,5 +5,7 @@ tooltip: >-
   Never overwrites files edited by hand; if it can't update it says why
   and just reloads. Shift+click to reload without updating. Reloads every
   pyRevit extension. Close Valet Lite and Schedule Master first.
+  A dot on the icon means GitHub has updates waiting (checked every
+  30 minutes).
 author: Aaron McCauley
 context: zero-doc
