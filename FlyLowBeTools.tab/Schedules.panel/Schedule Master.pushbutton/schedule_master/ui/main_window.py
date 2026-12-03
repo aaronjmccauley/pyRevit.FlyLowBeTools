@@ -903,13 +903,19 @@ class MainWindow(forms.WPFWindow):
         return box
 
     def fill_params(self):
-        self.ParamStack.Children.Clear()
+        """The three parameter groups: in schedule, hidden, not shown (the
+        search box filters the not-shown list). Rebuilt after a reload, so
+        the not-shown list keeps its scroll position."""
+        offset = self.ParamScroll.VerticalOffset
+        stacks = {qa.GROUP_SCHEDULE: self.SchedStack,
+                  qa.GROUP_HIDDEN: self.HiddenStack,
+                  qa.GROUP_OTHER: self.ParamStack}
+        for stack in stacks.values():
+            stack.Children.Clear()
         needle = self.ParamSearch.Text
-        shown = 0
         for item in self.pane_items:
-            if item["checked"]:
-                shown += 1
-            if not qa.matches(item, needle):
+            if item["group"] == qa.GROUP_OTHER and not qa.matches(item,
+                                                                  needle):
                 continue
             block = TextBlock()
             block.TextWrapping = TextWrapping.Wrap
@@ -921,9 +927,23 @@ class MainWindow(forms.WPFWindow):
                 block.Inlines.Add(tag)
             box = self._check(block, item["checked"],
                               self._param_handler(item))
-            self.ParamStack.Children.Add(box)
-        self.ParamCount.Text = u"{0} of {1} shown".format(
-            shown, len(self.pane_items))
+            stacks[item["group"]].Children.Add(box)
+        self.show_pane_counts()
+        has_hidden = (Visibility.Visible if any(
+            i["group"] == qa.GROUP_HIDDEN for i in self.pane_items)
+            else Visibility.Collapsed)
+        self.HiddenHeader.Visibility = has_hidden
+        self.HiddenScroll.Visibility = has_hidden
+        self.later(lambda: self.ParamScroll.ScrollToVerticalOffset(offset),
+                   DispatcherPriority.Loaded)
+
+    def show_pane_counts(self):
+        for group, label in ((qa.GROUP_SCHEDULE, self.SchedCount),
+                             (qa.GROUP_HIDDEN, self.HiddenCount),
+                             (qa.GROUP_OTHER, self.ParamCount)):
+            items = [i for i in self.pane_items if i["group"] == group]
+            label.Text = u"{0} of {1} shown".format(
+                sum(1 for i in items if i["checked"]), len(items))
 
     def _param_handler(self, item):
         def handler(sender, args):
@@ -947,9 +967,7 @@ class MainWindow(forms.WPFWindow):
             self.adapter.set_column_shown(item["column"], checked)
             self.fill_rect = None
             self.FillHandle.Visibility = Visibility.Collapsed
-            self.ParamCount.Text = u"{0} of {1} shown".format(
-                sum(1 for i in self.pane_items if i["checked"]),
-                len(self.pane_items))
+            self.show_pane_counts()
             self.show_row_count()
             return
         if not checked:
@@ -969,6 +987,7 @@ class MainWindow(forms.WPFWindow):
                                            if self.ParamSearch.Text
                                            else Visibility.Visible)
         self.fill_params()
+        self.later(self.ParamScroll.ScrollToTop, DispatcherPriority.Loaded)
 
     def fill_filters(self):
         model = self.model
