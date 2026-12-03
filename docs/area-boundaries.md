@@ -2,7 +2,7 @@
 
 Place area boundary lines and areas from walls, so area plans stop being redrawn by hand. Click inside a space (or let it do every space on the level) and it draws a closed boundary on the face or centerline your rules pick, then places an area.
 
-Targets Revit 2025, pyRevit 6.4, IronPython 2.7, workshared models. Version 1.2.0. Design: the "Area Boundary Tool: pyRevit Spec" doc, including its Review notes.
+Targets Revit 2025, pyRevit 6.4, IronPython 2.7, workshared models. Version 1.2.1. Design: the "Area Boundary Tool: pyRevit Spec" doc, including its Review notes.
 
 ## Install
 
@@ -19,7 +19,7 @@ The code lives in the shared package `lib/flylow_areas`. After pulling an update
 2. Pick **Place Areas** or **Place All**. A window opens:
 
 ```
-┌ Area Boundaries  v1.2.0 ───────────────────────┐
+┌ Area Boundaries  v1.2.1 ───────────────────────┐
 │ Place Areas: after Run, click inside each ...  │
 │ ┌ Boundary rules ────────────────────────────┐ │
 │ │ Area scheme      [Rentable          ▾]     │ │
@@ -54,7 +54,7 @@ Each wall's **Function** (on its type) picks the setting:
 - **Face (both sides)**: each space keeps its own face of the wall, leaving a thin strip inside the wall with no area.
 - **Centerline**: one line per wall; the second space to be placed reuses the line that's already there.
 - Edges with no wall (room separation lines, columns) stay where they are.
-- **Tag new areas** (on by default) puts the project's default area tag on each area the run places.
+- **Tag new areas** (on by default) puts the project's default area tag on each area the run places, with no leader, centred on the area's own point.
 - Rules are remembered per area scheme (by name, so they carry across projects). Parameter values start blank every run.
 
 **Area scheme** lists the schemes that have an area plan on the open view's level. Picking another one draws into that scheme's plan; you still click in the open view.
@@ -94,6 +94,7 @@ API facts behind this, with sources: [docs/capabilities/revit-areas.md](capabili
 
 ## Versions
 
+- **1.2.1** (2026-12-03): area tags have no leader and sit on their own area's point (1.2.0 stacked all nine at one spot with leaders).
 - **1.2.0** (2026-12-03): view-specific (Place All only touches spaces inside the view's crop); every boundary is drawn before any area is placed; new areas get the default area tag (option in the window). New line ends that land within 1/8" of a line already drawn are snapped exactly onto it, so T-junctions close. An area that won't fit says how many of its edges aren't drawn.
 - **1.1.2** (2026-12-03): 1.1.1 found the plan's 10 spaces but read every room's area as 0. Regenerate after placing the temporary rooms, accept any room with a closed boundary, and build stand-in walls at the original's full height (at least 10 ft) so they cut the room computation height.
 - **1.1.1** (2026-12-03): fixes 1.1.0 finding no spaces in a plan showing a secondary option. Temporary rooms come from `NewRooms2` after the level's rooms are cleared (1.1.0 relied on `NewRoom(room, circuit)` alone), option walls are rebuilt in the main model rather than copied, and an empty result explains itself.
