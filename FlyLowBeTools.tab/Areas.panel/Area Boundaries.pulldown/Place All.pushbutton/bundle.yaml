@@ -1,0 +1,6 @@
+title: Place All
+tooltip: >-
+  Every enclosed space on the area plan's level gets area boundary lines
+  and an area (spaces that already have an area keep it). The whole run is
+  one Revit undo step.
+author: Aaron McCauley

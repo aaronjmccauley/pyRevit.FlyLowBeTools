@@ -1,0 +1,5 @@
+title: Place Areas
+tooltip: >-
+  Click inside spaces one at a time: each gets closed area boundary lines
+  and an area. Esc finishes. The whole run is one Revit undo step.
+author: Aaron McCauley

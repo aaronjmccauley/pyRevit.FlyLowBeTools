@@ -1,0 +1,10 @@
+title: Area Boundaries
+tooltip: >-
+  Place area boundary lines and areas from walls. Lines go on the face or
+  centerline your rules pick for exterior and interior walls, corners
+  close even when the rules differ, and lines already drawn are reused.
+  Open an area plan first.
+author: Aaron McCauley
+layout:
+  - Place Areas
+  - Place All
