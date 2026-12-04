@@ -73,3 +73,10 @@ def test_icons_present_and_96px():
 def test_panel_listed_in_tab_layout():
     assert u"  - Tabs" in _read(os.path.join(ROOT, "FlyLowBeTools.tab",
                                              "bundle.yaml"))
+
+
+def test_no_editable_combo_boxes():
+    # The shared ComboBox template (flylow_ui/styles.xaml) has no text
+    # part, so IsEditable="True" shows a box you can't type in.
+    for name in WINDOWS:
+        assert u'IsEditable="True"' not in _read(os.path.join(LIB, name))

@@ -6,8 +6,7 @@ closes with .confirmed and .name set and app.py does the saving.
 """
 import os
 
-from System.Windows.Controls import TextChangedEventHandler
-from System.Windows.Controls.Primitives import TextBoxBase
+from System.Windows import Visibility
 from System.Windows.Interop import WindowInteropHelper
 
 from pyrevit import forms
@@ -36,14 +35,15 @@ class SaveWindow(forms.WPFWindow):
         self.existing = list(existing)
         self.confirmed = False
         self.name = u""
+        # The house ComboBox style can't be typed into, so the name is a
+        # plain TextBox and saved names are a separate pick list.
         for name in self.existing:
-            self.NameBox.Items.Add(name)
+            self.ExistingBox.Items.Add(name)
+        if not self.existing:
+            self.ExistingRow.Visibility = Visibility.Collapsed
         self.NameBox.Text = suggested
-        # An editable ComboBox has no TextChanged event of its own; its
-        # inner TextBox's bubbles up.
-        self.NameBox.AddHandler(TextBoxBase.TextChangedEvent,
-                                TextChangedEventHandler(self.on_text))
-        self.NameBox.SelectionChanged += self.on_pick
+        self.NameBox.TextChanged += self.on_text
+        self.ExistingBox.SelectionChanged += self.on_pick
         self.SaveButton.Click += self.on_save
         self.CancelButton.Click += self.on_cancel
         self.Loaded += self.on_loaded
@@ -52,18 +52,19 @@ class SaveWindow(forms.WPFWindow):
     def on_loaded(self, sender, args):
         self.NameBox.Focus()
 
-    def _refresh(self, text=None):
-        ok, name, replaces = L.check_name(
-            self.NameBox.Text if text is None else text, self.existing)
+    def _refresh(self):
+        ok, name, replaces = L.check_name(self.NameBox.Text, self.existing)
         self.ReplaceText.Text = hints.replace_note(name) if replaces else u""
 
     def on_text(self, sender, args):
         self._refresh()
 
     def on_pick(self, sender, args):
-        item = self.NameBox.SelectedItem
+        item = self.ExistingBox.SelectedItem
         if item is not None:
-            self._refresh(item)
+            self.NameBox.Text = item
+            self.NameBox.SelectAll()
+            self.NameBox.Focus()
 
     def on_save(self, sender, args):
         ok, name, _ = L.check_name(self.NameBox.Text, self.existing)

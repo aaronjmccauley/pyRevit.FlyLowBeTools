@@ -17,8 +17,13 @@
         <Border Grid.Row="0" Style="{DynamicResource Section}">
             <StackPanel>
                 <TextBlock Text="Save the open tabs as" Style="{DynamicResource Heading}"/>
-                <ComboBox x:Name="NameBox" IsEditable="True" Margin="0,0,0,6"
-                          ToolTip="Type a new name, or pick a saved layout to replace it. Layouts are saved for this project, on this computer only."/>
+                <TextBox x:Name="NameBox" Margin="0,0,0,6"
+                         ToolTip="Type a name for this layout. Layouts are saved for this project, on this computer only. A name that's already saved replaces that layout."/>
+                <DockPanel x:Name="ExistingRow" Margin="0,0,0,6">
+                    <TextBlock Text="or replace" Style="{DynamicResource Label}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                    <ComboBox x:Name="ExistingBox"
+                              ToolTip="Pick a saved layout to put its name in the box above, so saving replaces it."/>
+                </DockPanel>
                 <TextBlock x:Name="ReplaceText" Style="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,6"/>
                 <TextBlock x:Name="SummaryText" TextWrapping="Wrap"/>
             </StackPanel>
