@@ -32,7 +32,7 @@ Tabs are matched to views by their title, only among this project's tabs (found 
 
 ## Limits in v0.1
 
-- Untested in Revit. See "Testing" below.
+- Tested in Revit 2025 on 2026-12-04 (every step under "Testing" passed). Mixed-DPI monitors not checked.
 - A floating window that holds tiled tab groups of its own comes back as one tab group in that window.
 - A sheet with an activated viewport is saved as the viewport's view (Revit's API reports it that way).
 - 3D views get their zoom area back, not their orbit.

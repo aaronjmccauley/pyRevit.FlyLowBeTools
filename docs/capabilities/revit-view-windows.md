@@ -31,12 +31,11 @@ What Revit and its API can do with open view windows. Used by Tab Layouts. Statu
 | Layout model: `LayoutRoot.RootPanel` → `LayoutDocumentPaneGroup` (Orientation, `DockWidth`/`DockHeight`) → `LayoutDocumentPane` (one tab group) → `LayoutDocument`; floating views are `LayoutRoot.FloatingWindows` of type `LayoutDocumentFloatingWindow`. | Verified | [AvalonDock source (Xceed WPF Toolkit)](https://github.com/xceedsoftware/wpftoolkit/tree/master/ExtendedWPFToolkitSolution/Src/Xceed.Wpf.AvalonDock/Layout) (Official, community edition) | 2026-12-04 |
 | Adding a `LayoutDocument` to another pane's `Children` removes it from its old pane first; `LayoutRoot.CollectGarbage()` then removes empty panes. This is how AvalonDock moves a dragged tab. | Verified | Same source: `LayoutGroup._children_CollectionChanged`, `LayoutContent.DockAsDocument` (Official, community edition) | 2026-12-04 |
 | `LayoutContent.Float()` puts a tab in a new floating window; `DockAsDocument()` docks a floating one back. | Verified | Same source: `LayoutContent.cs` (Official, community edition) | 2026-12-04 |
-| Revit 2025's copy of AvalonDock behaves like the community source above, and moving tabs in its model keeps the views open and Revit in step. | Untested | The first thing to test in Tab Layouts. | 2026-12-04 |
-| A tab's `Title` contains the view's title (`View.Title`, for example "Floor Plan: Level 1"), possibly with the project name. | Untested | `View.Title` is "the view name plus other modifiers, such as the view type, sheet number" ([Revit API 2026: View.Title](https://help.autodesk.com/cloudhelp/2026/ENU/Revit-API-MainReference/files/html/bfa96650-310e-5385-3a9d-1a1248b623ce.htm), Official); the tab title format itself isn't documented. | 2026-12-04 |
+| Revit 2025's copy of AvalonDock behaves like the community source above, and moving tabs in its model keeps the views open and Revit in step. Confirmed in Revit 2025 on 2026-12-04 (Tab Layouts test run by Jim). | Verified | Tested in Revit 2025 | 2026-12-04 |
+| A tab's `Title` contains the view's title (`View.Title`, for example "Floor Plan: Level 1"), possibly with the project name. Confirmed in Revit 2025 on 2026-12-04: Tab Layouts matched every tab. | Verified | `View.Title` is "the view name plus other modifiers, such as the view type, sheet number" ([Revit API 2026: View.Title](https://help.autodesk.com/cloudhelp/2026/ENU/Revit-API-MainReference/files/html/bfa96650-310e-5385-3a9d-1a1248b623ce.htm), Official); the tab title format itself isn't documented. | 2026-12-04 |
 
 ## Open questions
 
-1. Does moving `LayoutDocument`s between panes in Revit 2025 keep every view open and working (the whole Tab Layouts rebuild depends on it)?
-2. What exactly is a tab's `LayoutDocument.Title`? If it doesn't contain `View.Title`, Save lists every tab as unmatched; the fix is in `layout.match_tabs`.
-3. Do floating windows come back where they were on multi-monitor setups with different scaling?
-4. Is the `MFCMDIFrameHost.document` field reachable from IronPython (pyRevit reads it from C#)? If not, tabs are limited to this project by title instead.
+1. The exact `LayoutDocument.Title` format (it contains `View.Title`, which is all Tab Layouts needs).
+2. Do floating windows come back where they were on multi-monitor setups with different scaling?
+3. Is the `MFCMDIFrameHost.document` field reachable from IronPython (pyRevit reads it from C#)? If not, tabs are limited to this project by title instead.
