@@ -1,0 +1,9 @@
+title: Tab Layouts
+tooltip: >-
+  Save the view tabs open in this project, with their tiled tab groups,
+  floating windows and zoom, under a name, and open them again later.
+  Layouts are kept per project on this computer.
+author: Jim
+layout:
+  - Save Layout
+  - Load Layout

@@ -1,0 +1,51 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Save Tab Layout"
+        Width="440" SizeToContent="Height" MinWidth="380"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False" ResizeMode="NoResize"
+        FontFamily="Segoe UI" FontSize="12"
+        Background="{DynamicResource Bg}"
+        Foreground="{DynamicResource Fg}">
+    <Grid Margin="12,10,12,6">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Style="{DynamicResource Section}">
+            <StackPanel>
+                <TextBlock Text="Save the open tabs as" Style="{DynamicResource Heading}"/>
+                <TextBox x:Name="NameBox" Margin="0,0,0,6"
+                         ToolTip="Type a name for this layout. Layouts are saved for this project, on this computer only. A name that's already saved replaces that layout."/>
+                <DockPanel x:Name="ExistingRow" Margin="0,0,0,6">
+                    <TextBlock Text="or replace" Style="{DynamicResource Label}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                    <ComboBox x:Name="ExistingBox"
+                              ToolTip="Pick a saved layout to put its name in the box above, so saving replaces it."/>
+                </DockPanel>
+                <TextBlock x:Name="ReplaceText" Style="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                <TextBlock x:Name="SummaryText" TextWrapping="Wrap"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Hint (bottom-left) and buttons -->
+        <DockPanel Grid.Row="1" Margin="0,10,0,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button x:Name="SaveButton" Content="Save" IsDefault="True" Style="{DynamicResource AccentButton}"
+                        ToolTip="Save the open tabs, their tab groups, floating windows and zoom under this name. Enter does the same."/>
+                <Button x:Name="CancelButton" Content="Cancel" IsCancel="True" Margin="0"
+                        ToolTip="Close without saving. Esc does the same."/>
+            </StackPanel>
+            <TextBlock x:Name="HintText" VerticalAlignment="Center" FontSize="10" TextWrapping="Wrap"
+                       Foreground="{DynamicResource FgMuted}" IsHitTestVisible="False"/>
+        </DockPanel>
+
+        <TextBlock Grid.Row="2" Text="Fly Low, Be Cool"
+                   Foreground="{DynamicResource Tagline}"
+                   FontSize="10"
+                   HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                   Margin="0,6,0,0"
+                   IsHitTestVisible="False"/>
+    </Grid>
+</Window>
