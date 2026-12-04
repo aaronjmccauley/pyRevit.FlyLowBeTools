@@ -1,0 +1,86 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Load Tab Layout"
+        Width="620" Height="440" MinWidth="520" MinHeight="360"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False" ResizeMode="CanResize"
+        FontFamily="Segoe UI" FontSize="12"
+        Background="{DynamicResource Bg}"
+        Foreground="{DynamicResource Fg}">
+    <Grid Margin="12,10,12,6">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="220"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Saved layouts -->
+        <Border Grid.Row="0" Grid.Column="0" Style="{DynamicResource Section}" Margin="0,0,10,10">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="Saved layouts" Style="{DynamicResource Heading}"/>
+                <ListBox x:Name="LayoutList"
+                         ToolTip="This project's saved tab layouts. Double-click one to load it."/>
+            </DockPanel>
+        </Border>
+
+        <!-- Details of the selected layout -->
+        <Border Grid.Row="0" Grid.Column="1" Style="{DynamicResource Section}" Margin="0,0,0,10">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" x:Name="DetailTitle" Style="{DynamicResource Heading}"/>
+                <TextBlock DockPanel.Dock="Top" x:Name="DetailText" Style="{DynamicResource Muted}"
+                           TextWrapping="Wrap" Margin="0,0,0,6"/>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="ViewPanel"/>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <!-- Options -->
+        <Border Grid.Row="1" Grid.ColumnSpan="2" Style="{DynamicResource Section}">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                    <RadioButton x:Name="CloseRadio" Content="Close my open tabs" GroupName="Tabs" Margin="0,0,16,0"
+                                 ToolTip="Close this project's tabs that aren't in the layout, so you see only the layout. Other open projects keep their tabs."/>
+                    <RadioButton x:Name="KeepRadio" Content="Keep my open tabs" GroupName="Tabs" Margin="0,0,24,0"
+                                 ToolTip="Leave the tabs you have open and add the layout's views beside them."/>
+                    <CheckBox x:Name="ZoomBox" Content="Restore zoom"
+                              ToolTip="Zoom each view back to the area it showed when the layout was saved."/>
+                </StackPanel>
+                <TextBlock x:Name="CloseText" Style="{DynamicResource Muted}" TextWrapping="Wrap"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Hint (bottom-left) and buttons -->
+        <DockPanel Grid.Row="2" Grid.ColumnSpan="2" Margin="0,10,0,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button x:Name="DeleteButton" Content="Delete"
+                        ToolTip="Delete the selected saved layout. Del does the same. Your open tabs aren't touched."/>
+                <Button x:Name="LoadButton" Content="Load" IsDefault="True" Style="{DynamicResource AccentButton}"
+                        ToolTip="Open the layout's views and put them back in their tab groups and floating windows. Enter does the same."/>
+                <Button x:Name="CancelButton" Content="Cancel" IsCancel="True" Margin="0"
+                        ToolTip="Close without loading. Esc does the same."/>
+            </StackPanel>
+            <Border x:Name="HelpMark" DockPanel.Dock="Left" Width="16" Height="16" CornerRadius="8"
+                    BorderThickness="1" BorderBrush="{DynamicResource FgMuted}" Margin="0,0,6,0"
+                    VerticalAlignment="Center" Background="Transparent"
+                    ToolTipService.ShowDuration="60000" ToolTipService.InitialShowDelay="100">
+                <TextBlock Text="?" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Style="{DynamicResource Muted}"/>
+            </Border>
+            <TextBlock x:Name="HintText" VerticalAlignment="Center" FontSize="10" TextWrapping="Wrap"
+                       Foreground="{DynamicResource FgMuted}" IsHitTestVisible="False"/>
+        </DockPanel>
+
+        <TextBlock Grid.Row="3" Grid.ColumnSpan="2" Text="Fly Low, Be Cool"
+                   Foreground="{DynamicResource Tagline}"
+                   FontSize="10"
+                   HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                   Margin="0,6,0,0"
+                   IsHitTestVisible="False"/>
+    </Grid>
+</Window>

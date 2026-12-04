@@ -11,6 +11,7 @@ In-house pyRevit tools for Revit 2025 (pyRevit 6.4, IronPython 2.7), packaged as
 | NoMoreCopy1 (v1.2.0) | Views | Toggle: duplicate one view or sheet and a rename box pops up (a sheet's views too), so "Copy 1" names never stick | [docs/no-more-copy1.md](docs/no-more-copy1.md) |
 | Area Boundaries (v1.2.1) | Areas | Click inside spaces (or do every space in the view) to place closed area boundary lines and tagged areas from walls, on the face or centerline your rules pick for exterior and interior walls | [docs/area-boundaries.md](docs/area-boundaries.md) |
 | ColorSchemeCopy (v0.1) | Areas | Copy a colour scheme to other area schemes, Rooms or Spaces (title, Color By parameter and every entry, used or not), with Replace or Merge | [docs/color-scheme-copy.md](docs/color-scheme-copy.md) |
+| Tab Layouts (v0.1) | Tabs | Save the open view tabs as a named layout (tab groups, floating windows, zoom) and open it again later, closing or keeping the tabs you have open | [docs/tab-layouts.md](docs/tab-layouts.md) |
 
 ## Install
 
@@ -42,6 +43,7 @@ FlyLowBeTools.tab/
   Views.panel/NoMoreCopy1.smartbutton/
   Areas.panel/Area Boundaries.pulldown/   Place Areas and Place All buttons
   Areas.panel/ColorSchemeCopy.pushbutton/
+  Tabs.panel/Tab Layouts.pulldown/        Save Layout and Load Layout buttons
 startup.py                        runs when pyRevit loads (starts NoMoreCopy1's listener)
 lib/flylow_ui/                    shared UI palette and WPF theme, importable by every tool
 lib/flylow_rename/                shared rename engine (rules, tokens, sheet numbers)
@@ -49,6 +51,7 @@ lib/flylow_nomorecopy/            NoMoreCopy1: duplicate detection, rename form,
 lib/flylow_session/               Update & Reload: open-window check, GitHub fast-forward
 lib/flylow_areas/                 Area Boundaries: boundary geometry, rules, Revit engine, window
 lib/flylow_colorscheme/           ColorSchemeCopy: Replace/Merge plan, scheme reading and writing, window
+lib/flylow_tablayouts/            Tab Layouts: layout data, per-user store, view tabs and tab groups, windows
 docs/                             one page per tool
   handoffs/                       dated coding-session handoffs (YYYY.MM.DD Handoff - <Topic>.md)
   ui-standards.md                 house look: colours, magenta icons, tagline
