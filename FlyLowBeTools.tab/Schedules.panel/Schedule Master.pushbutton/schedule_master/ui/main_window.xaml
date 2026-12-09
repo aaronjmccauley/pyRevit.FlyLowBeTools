@@ -96,7 +96,7 @@
 
             <!-- Side pane: parameter groups and the schedule's filters.
                  Nothing here ever changes the Revit schedule.
-                 Each group is its own panel (PaneSection) with a thin
+                 Each group is its own panel (PaneSectionBox style, PaneSection brush) with a thin
                  coloured left edge, a small uppercase heading with its
                  count on the right, and a divider above its items. An
                  empty group collapses to its heading line. -->
@@ -114,7 +114,7 @@
                     </Grid.RowDefinitions>
 
                     <!-- In schedule -->
-                    <Border Grid.Row="0" Style="{DynamicResource PaneSection}"
+                    <Border Grid.Row="0" Style="{DynamicResource PaneSectionBox}"
                             BorderBrush="{DynamicResource EdgeSchedule}">
                         <StackPanel>
                             <DockPanel Style="{DynamicResource PaneHeader}"
@@ -134,7 +134,7 @@
 
                     <!-- Hidden: the schedule's hidden fields, often what it
                          filters on. Not shown at all when there are none. -->
-                    <Border x:Name="HiddenSection" Grid.Row="1" Style="{DynamicResource PaneSection}"
+                    <Border x:Name="HiddenSection" Grid.Row="1" Style="{DynamicResource PaneSectionBox}"
                             BorderBrush="{DynamicResource EdgeHidden}">
                         <StackPanel>
                             <DockPanel Style="{DynamicResource PaneHeader}"
@@ -151,7 +151,7 @@
                     </Border>
 
                     <!-- Filters -->
-                    <Border Grid.Row="2" Style="{DynamicResource PaneSection}"
+                    <Border Grid.Row="2" Style="{DynamicResource PaneSectionBox}"
                             BorderBrush="{DynamicResource EdgeFilters}">
                         <StackPanel>
                             <DockPanel x:Name="FilterHeader" Style="{DynamicResource PaneHeader}"
@@ -173,7 +173,7 @@
                          the rest of the pane; shrinks to its heading when the
                          category has no other parameters. -->
                     <Border x:Name="OtherSection" Grid.Row="3" Margin="0"
-                            Style="{DynamicResource PaneSection}"
+                            Style="{DynamicResource PaneSectionBox}"
                             BorderBrush="{DynamicResource EdgeOther}">
                         <Grid>
                             <Grid.RowDefinitions>

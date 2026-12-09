@@ -161,7 +161,7 @@
     <!-- Side pane sections. Each section sets its own edge brush
          (EdgeSchedule, EdgeHidden, EdgeFilters, EdgeOther). Sections sit
          10 px apart; rows inside sit 4 px apart, so groups read first. -->
-    <Style x:Key="PaneSection" TargetType="Border">
+    <Style x:Key="PaneSectionBox" TargetType="Border">
         <Setter Property="Background" Value="{DynamicResource PaneSection}"/>
         <Setter Property="BorderThickness" Value="3,0,0,0"/>
         <Setter Property="CornerRadius" Value="2"/>
