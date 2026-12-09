@@ -2,7 +2,7 @@
 
 A pyRevit tool that opens a Revit schedule in an Excel-style grid beside the model, for editing and for QA/QC: see what a schedule leaves out, add any parameter as a column, and fix the elements so they join the schedule, without ever changing the schedule itself. You can paste ranges from Excel, fill down, delete rows, undo, then review and save everything as **one Revit undo step**. It works in workshared models: it saves what it can and explains anything it skips.
 
-Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 3.3.1. It was called Schedule Editor up to v1.2.0.
+Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 3.4.0. It was called Schedule Editor up to v1.2.0.
 
 ## Install
 
@@ -53,6 +53,24 @@ Turning a filter back on hides the rows it drops. If you have unsaved edits, the
 ### All areas (every scheme)
 
 When an area schedule is open, the dropdown also offers **All areas (every scheme)**. It shows every area in the model across all area schemes in one grid, with an *Area scheme* column, and you can edit and save any of them. A Revit area schedule only ever lists one scheme, so areas from other schemes show In schedule: No. The filter pane is empty here. If an area doesn't have a parameter, its cell is locked and says so. Pick the schedule again in the dropdown to go back.
+
+## Builder: working views without a schedule
+
+The switch at the top of the window picks the mode: **Revit schedules** (everything above) or **Builder**. Builder lets you QA/QC a category the project has no schedule for, such as every architectural column, without making one.
+
+1. Click **Builder**, then open the dropdown and pick **New view...**. Choose a category; the list shows the model categories that have elements, with how many. (Areas aren't offered: use All areas from an area schedule.)
+2. The grid lists every element of that category in the model. A new view starts with Family and Type, a level parameter, Mark and Comments, when the category has them.
+3. Add parameters from the pane the same way as in schedule mode. The pane's groups read **In view** (the view's columns) and **Not shown** (everything else, with search). A parameter ticked from Not shown is tagged *added* until you save the view.
+4. **Filters** in Builder are the tool's own: pick a parameter, a condition (equals, contains, begins with, is greater than, has a value...) and a value, then **Add** (or Enter). Untick one to see the rows it hides, or remove it with ✕. They only change which rows show in Schedule Master. Lengths are read in the project's units, list values (a level) by name, Yes/No as Yes or No, and text ignoring case.
+5. Edit, delete rows and **Save & Update** exactly as in schedule mode: one reviewed Revit undo step. Editing never changes the view.
+6. **Save view** names the view and saves its columns (shown and hidden), filters and category. Saved views are yours: they live in `%APPDATA%\pyRevit\FlyLowBeTools\schedule_master_views.json`, work in every project, and are never stored in the model. Pick one from the dropdown to open it; select one in the list and press **Delete** to delete it. In another project, parameters are matched by built-in id, shared parameter GUID, or name; any the model doesn't have are named in the banner.
+7. **Make Revit schedule** (optional) creates a real schedule from the columns that are shown and the filters that are on, and opens it. Only when pressed. Parameters used only by a filter are added as hidden fields. A filter Revit won't take (more than 8, or a condition the field doesn't support) is left out and named in the banner.
+
+Switching modes keeps where you were: going back to Revit schedules reopens the schedule you left, and Builder reopens the view you left. Unsaved edits are discarded when you switch (the tool asks first).
+
+**Type parameters** are marked in both modes: a small bold **TYPE** badge in the column header and the same **TYPE** tag in the pane (muted, not a new colour: every colour in the window already means something). Editing a type value changes every instance of that type in the model, not just the row.
+
+In Builder, rows are always itemized (one per element) and sorted by the first shown columns.
 
 ### Itemize every instance
 
@@ -108,8 +126,12 @@ Errors appear in the yellow banner. Full details go to the pyRevit output window
 
 The code is split in two:
 
-- **Pure Python** (`config`, `values`, `choices`, `clipboard`, `series`, `table_model`, `hints`, `review_text`, `qa`) imports no .NET and is tested with pytest under CPython 3.
-- **Revit and UI** (`revit_*` including `revit_choices`, `bridge`, `doc_watch`, `ui/`) only runs inside Revit.
+- **Pure Python** (`config`, `values`, `choices`, `clipboard`, `series`, `table_model`, `hints`, `review_text`, `qa`, `builder`) imports no .NET and is tested with pytest under CPython 3.
+- **Revit and UI** (`revit_*` including `revit_choices` and `revit_builder`, `bridge`, `doc_watch`, `ui/`) only runs inside Revit.
+
+### How Builder reads a category
+
+`revit_builder.read_builder` lists the category's elements with a `FilteredElementCollector`, not through a schedule. The parameters it offers come from a temporary schedule of the category (`ViewSchedule.CreateSchedule`), made and rolled back in one transaction, so the list matches what Revit's schedule offers and Make Revit schedule can add each one. The tool's filters run in Python on the values read (`builder.passes`).
 
 Run the tests (from the repo root) and regenerate the icons with:
 
@@ -137,6 +159,7 @@ With a filter off, the tool asks Revit itself which elements the schedule would 
 - With a filter off, calculated and related-element columns can't show values for rows the schedule doesn't list (they show `(calculated)` or the related value).
 - The parameter pane lists instance and type parameters only (not Room, host or other related-element fields).
 - Tool-only columns and filter switches reset when you switch to another schedule.
+- Builder: one category per view (no multi-category views), no Areas, no sorting or grouping options, and its filters can't use calculated or related-element fields.
 - Linked-model elements are not shown.
 - Closing the window or switching schedules with unsaved edits offers discard or cancel; save first if you want to keep them.
 - With Itemize off, rows group by the text of the schedule's sort/group fields. Hidden sort fields that read from a related element (Room, host) don't take part, so grouping can differ slightly from Revit's in that case.

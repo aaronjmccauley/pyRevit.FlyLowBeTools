@@ -16,8 +16,9 @@ from System.Data import DataTable
 from System.Windows import FrameworkElement, Setter, Style, Thickness, Trigger
 from System.Windows import (
     DataTrigger, DynamicResourceExtension, EventSetter, FontStyles,
-    TextDecorations, Visibility,
+    FontWeights, TextDecorations, Visibility,
 )
+from System.Windows.Documents import Run, TextElement
 from System.Windows.Controls import (
     ComboBox, Control, DataGridCell, DataGridLength, DataGridTemplateColumn,
     DataGridTextColumn, TextBlock, ToolTipEventHandler,
@@ -263,22 +264,36 @@ class GridAdapter(object):
     @staticmethod
     def _header(column):
         """Column header. Columns that aren't in the Revit schedule are in
-        italics, with a tooltip saying so."""
+        italics, with a tooltip saying so. Type parameters carry a small
+        bold TYPE badge in the muted text colour (no new hue: every colour
+        already means something): editing one changes every instance of
+        that type."""
         block = TextBlock()
-        block.Text = column.heading
-        tip = None
+        block.Inlines.Add(Run(column.heading))
+        tips = []
         if column.virtual:
-            tip = column.lock_reason
+            tips.append(column.lock_reason)
             block.FontStyle = FontStyles.Italic
         elif column.extra:
-            tip = (u"Added in Schedule Master only. It is never added to "
-                   u"the Revit schedule.")
+            tips.append(u"Added in Schedule Master only. It is never added "
+                        u"to the Revit schedule.")
             block.FontStyle = FontStyles.Italic
         elif column.hidden_field:
-            tip = u"A hidden field of the Revit schedule."
+            tips.append(u"A hidden field of the Revit schedule.")
             block.FontStyle = FontStyles.Italic
-        if tip:
-            block.ToolTip = tip
+        if column.is_type and not column.virtual:
+            badge = Run(u"  TYPE")
+            badge.FontSize = 9
+            badge.FontStyle = FontStyles.Normal
+            badge.FontWeight = FontWeights.SemiBold
+            badge.SetResourceReference(TextElement.ForegroundProperty,
+                                       "FgMuted")
+            block.Inlines.Add(badge)
+            tips.append(u"Type parameter: editing it changes every instance "
+                        u"of that type in the model, not just this row.")
+        tips = [t for t in tips if t]
+        if tips:
+            block.ToolTip = u"\n".join(tips)
         return block
 
     def set_column_shown(self, c, shown):
