@@ -23,7 +23,7 @@ def _read(path):
 def _sections():
     root = ET.fromstring(_read(XAML))
     return [el for el in root.iter()
-            if el.get("Style") == "{DynamicResource PaneSection}"]
+            if el.get("Style") == "{DynamicResource PaneSectionBox}"]
 
 
 def test_four_sections_each_with_its_own_edge():
@@ -51,7 +51,7 @@ def test_no_hex_colours_in_the_window():
 
 def test_pane_styles_defined():
     text = _read(STYLES)
-    for key in ("PaneSection", "PaneHeader", "PaneHeading", "PaneCount",
+    for key in ("PaneSectionBox", "PaneHeader", "PaneHeading", "PaneCount",
                 "PaneDivider", "PaneItems"):
         assert 'x:Key="{0}"'.format(key) in text, key
 
@@ -63,3 +63,16 @@ def test_style_defaults_cover_the_pane_brushes():
         m = re.search(r'x:Key="{0}" Color="(#[0-9A-F]{{6}})"'.format(key),
                       text)
         assert m and m.group(1) == palette.PALETTES["dark"][key], key
+
+
+def test_style_keys_are_unique_and_never_a_brush_name():
+    # WPF refuses a dictionary with a key twice (the 3.3.0 crash), and a
+    # style named like a palette brush would be shadowed by the brush that
+    # theme.apply puts in the window's resources.
+    from flylow_ui import palette
+    keys = re.findall(r'x:Key="([^"{]+)"', _read(STYLES))
+    dupes = sorted(set(k for k in keys if keys.count(k) > 1))
+    assert dupes == [], dupes
+    styles = re.findall(r'<Style x:Key="([^"{]+)"', _read(STYLES))
+    clash = sorted(set(styles) & set(palette.PALETTES["dark"]))
+    assert clash == [], clash
