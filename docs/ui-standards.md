@@ -35,6 +35,7 @@ Why two values: one magenta can't read well on both ribbons. Each value clears 3
 - **Main windows reopen where they were closed** (position, size, maximised) with `flylow_ui.window_place`, as long as that spot is still on a connected monitor; otherwise they open centred. Schedule Master and Valet Lite do this.
 - **Dialogs open centred on Revit** (`WindowStartupLocation="CenterOwner"`). One exception: NoMoreCopy1's rename box opens centred on the Project Browser, like Revit's own Sheet Title and Rename boxes, kept on that monitor. It falls back to centred on Revit when the panel is closed. Keep it to that box: the other windows are big and get moved anyway, and Valet Lite and Schedule Master usually stay open while you work.
 - **Neutral UI.** The accent for buttons, selection and focus is the existing blue (`Accent`), not magenta.
+- **Side-pane sections** (Schedule Master's parameter pane) use `PaneSection` panels with a thin left edge from `palette.PANE_EDGES`. Edge colours mark which group you're in and never mean a state. Reuse them for any grouped side pane.
 - **State colours keep one meaning everywhere** (see `palette.STATE_MEANINGS`): edited, locked, owned by another user, invalid, conflict, pending, skipped, left. Reuse them; don't give a state colour a new meaning in a new tool.
 
 ### Shared theme code
