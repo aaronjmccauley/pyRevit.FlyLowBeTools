@@ -9,7 +9,8 @@ from datetime import datetime
 
 from System import Action, TimeSpan
 from System.Collections.Generic import List
-from System.Windows import Clipboard, Point, TextWrapping, Thickness, Visibility
+from System.Windows import (Clipboard, Point, TextWrapping, Thickness,
+                            VerticalAlignment, Visibility)
 from System.Windows import RoutedEventHandler
 from System.Windows.Controls import (
     Canvas, CheckBox, ComboBox, DataGrid, DataGridCell, DataGridCellInfo,
@@ -82,6 +83,9 @@ class MainWindow(forms.WPFWindow):
         theme.load_styles(self)
         self.theme_name = theme.revit_theme()
         theme.apply(self, self.theme_name)
+        # The Filters heading swaps its tooltip for All areas; keep the
+        # XAML one to put back.
+        self.filter_tip = self.FilterHeader.ToolTip
         try:
             WindowInteropHelper(self).Owner = uiapp.MainWindowHandle
         except Exception:
@@ -1035,23 +1039,37 @@ class MainWindow(forms.WPFWindow):
                 block.Inlines.Add(tag)
             box = self._check(block, item["checked"],
                               self._param_handler(item))
+            if item["group"] == qa.GROUP_OTHER and not item["checked"]:
+                # Available, not yet a column: dimmer than the schedule's
+                # own fields, so the groups read apart at a glance.
+                box.SetResourceReference(CheckBox.ForegroundProperty,
+                                         "FgMuted")
             stacks[item["group"]].Children.Add(box)
         self.show_pane_counts()
-        has_hidden = (Visibility.Visible if any(
-            i["group"] == qa.GROUP_HIDDEN for i in self.pane_items)
-            else Visibility.Collapsed)
-        self.HiddenHeader.Visibility = has_hidden
-        self.HiddenScroll.Visibility = has_hidden
+        groups = set(i["group"] for i in self.pane_items)
+        self.HiddenSection.Visibility = self._shown(
+            qa.GROUP_HIDDEN in groups)
+        self.SchedBody.Visibility = self._shown(qa.GROUP_SCHEDULE in groups)
+        has_other = qa.GROUP_OTHER in groups
+        self.OtherBody.Visibility = self._shown(has_other)
+        # An empty Not shown group shrinks to its heading line instead of
+        # filling the rest of the pane.
+        self.OtherSection.VerticalAlignment = (
+            VerticalAlignment.Stretch if has_other else VerticalAlignment.Top)
         self.later(lambda: self.ParamScroll.ScrollToVerticalOffset(offset),
                    DispatcherPriority.Loaded)
+
+    @staticmethod
+    def _shown(flag):
+        return Visibility.Visible if flag else Visibility.Collapsed
 
     def show_pane_counts(self):
         for group, label in ((qa.GROUP_SCHEDULE, self.SchedCount),
                              (qa.GROUP_HIDDEN, self.HiddenCount),
                              (qa.GROUP_OTHER, self.ParamCount)):
             items = [i for i in self.pane_items if i["group"] == group]
-            label.Text = u"{0} of {1} shown".format(
-                sum(1 for i in items if i["checked"]), len(items))
+            label.Text = qa.pane_count(
+                sum(1 for i in items if i["checked"]), len(items), u"shown")
 
     def _param_handler(self, item):
         def handler(sender, args):
@@ -1102,20 +1120,22 @@ class MainWindow(forms.WPFWindow):
     def fill_filters(self):
         model = self.model
         self.FilterStack.Children.Clear()
+        # No filters: the group collapses to its heading line ("FILTERS
+        # none"), with the reason on the heading's tooltip.
         if model.all_areas:
-            self.FilterEmpty.Text = (u"All areas lists every area in every "
-                                     u"scheme, so no schedule filters apply. "
-                                     u"The In schedule column shows which "
-                                     u"ones this schedule lists.")
-            self.FilterEmpty.Visibility = Visibility.Visible
-            self.FilterCount.Text = u""
+            self.FilterBody.Visibility = Visibility.Collapsed
+            self.FilterCount.Text = u"not used"
+            self.FilterHeader.ToolTip = (
+                u"All areas lists every area in every scheme, so no "
+                u"schedule filters apply. The In schedule column shows "
+                u"which ones this schedule lists.")
             return
+        self.FilterHeader.ToolTip = self.filter_tip
         if not model.filters:
-            self.FilterEmpty.Text = u"This schedule has no filters."
-            self.FilterEmpty.Visibility = Visibility.Visible
-            self.FilterCount.Text = u""
+            self.FilterBody.Visibility = Visibility.Collapsed
+            self.FilterCount.Text = qa.pane_count(0, 0, u"on")
             return
-        self.FilterEmpty.Visibility = Visibility.Collapsed
+        self.FilterBody.Visibility = Visibility.Visible
         for f in model.filters:
             block = TextBlock()
             block.Text = f["label"]
@@ -1127,7 +1147,7 @@ class MainWindow(forms.WPFWindow):
                 u"The Revit schedule keeps the filter.")
             self.FilterStack.Children.Add(box)
         on = len(model.filters) - len(model.disabled)
-        self.FilterCount.Text = u"{0} of {1} on".format(on, len(model.filters))
+        self.FilterCount.Text = qa.pane_count(on, len(model.filters), u"on")
 
     def _filter_handler(self, index):
         def handler(sender, args):

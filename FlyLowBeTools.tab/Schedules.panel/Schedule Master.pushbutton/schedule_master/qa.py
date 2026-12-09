@@ -108,9 +108,9 @@ class ViewOptions(object):
 
 # Parameter pane groups, in the order the pane shows them (Filters sit
 # between "hidden" and "other").
-GROUP_SCHEDULE = "schedule"   # Parameters (in schedule)
-GROUP_HIDDEN = "hidden"       # Parameters (hidden)
-GROUP_OTHER = "other"         # Parameters (not shown): everything else
+GROUP_SCHEDULE = "schedule"   # In schedule
+GROUP_HIDDEN = "hidden"       # Hidden in schedule
+GROUP_OTHER = "other"         # Not shown: everything else
 
 
 def pane_items(available, columns):
@@ -207,6 +207,14 @@ def yesno_filter_label(f):
         return filter_label(f["name"], f["type"],
                             u"Yes" if value == u"1" else u"No")
     return f["label"]
+
+
+def pane_count(ticked, total, verb):
+    """A side-pane heading's count: '3 of 5 shown', or 'none' when the
+    group is empty (the group then collapses to its heading line)."""
+    if not total:
+        return u"none"
+    return u"{0} of {1} {2}".format(ticked, total, verb)
 
 
 def matches(item, needle):

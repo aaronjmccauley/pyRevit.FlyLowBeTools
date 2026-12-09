@@ -1,0 +1,65 @@
+# -*- coding: utf-8 -*-
+"""Side pane layout (3.3.0): one panel per group, each with its own edge
+colour, and every element the window code touches exists in the XAML.
+WPF can't load off Revit, so these read the XAML as plain XML."""
+import os
+import re
+import xml.etree.ElementTree as ET
+
+UI = os.path.join(os.path.dirname(__file__), os.pardir, os.pardir,
+                  "FlyLowBeTools.tab", "Schedules.panel",
+                  "Schedule Master.pushbutton", "schedule_master", "ui")
+XAML = os.path.join(UI, "main_window.xaml")
+STYLES = os.path.join(UI, "styles.xaml")
+CODE = os.path.join(UI, "main_window.py")
+X = "{http://schemas.microsoft.com/winfx/2006/xaml}"
+
+
+def _read(path):
+    with open(path, "rb") as f:
+        return f.read().decode("utf-8")
+
+
+def _sections():
+    root = ET.fromstring(_read(XAML))
+    return [el for el in root.iter()
+            if el.get("Style") == "{DynamicResource PaneSection}"]
+
+
+def test_four_sections_each_with_its_own_edge():
+    edges = [el.get("BorderBrush") for el in _sections()]
+    assert edges == ["{DynamicResource EdgeSchedule}",
+                     "{DynamicResource EdgeHidden}",
+                     "{DynamicResource EdgeFilters}",
+                     "{DynamicResource EdgeOther}"]
+
+
+def test_names_the_code_uses_exist():
+    names = set(el.get(X + "Name") for el in ET.fromstring(
+        _read(XAML)).iter() if el.get(X + "Name"))
+    used = set(re.findall(r"self\.((?:Sched|Hidden|Filter|Param|Other)"
+                          r"[A-Za-z]*)\b", _read(CODE)))
+    # Method calls (self.fill_params) are lower case, so the pattern only
+    # catches element names.
+    missing = sorted(used - names)
+    assert missing == [], missing
+
+
+def test_no_hex_colours_in_the_window():
+    assert not re.search(r"#[0-9A-Fa-f]{6}\b", _read(XAML))
+
+
+def test_pane_styles_defined():
+    text = _read(STYLES)
+    for key in ("PaneSection", "PaneHeader", "PaneHeading", "PaneCount",
+                "PaneDivider", "PaneItems"):
+        assert 'x:Key="{0}"'.format(key) in text, key
+
+
+def test_style_defaults_cover_the_pane_brushes():
+    from flylow_ui import palette
+    text = _read(STYLES)
+    for key in ("PaneSection",) + palette.PANE_EDGES:
+        m = re.search(r'x:Key="{0}" Color="(#[0-9A-F]{{6}})"'.format(key),
+                      text)
+        assert m and m.group(1) == palette.PALETTES["dark"][key], key

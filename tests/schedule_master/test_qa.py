@@ -297,3 +297,9 @@ def test_trim_lists_each_name_once_preferring_what_elements_have():
                              present_ids={41})
     assert [(f["param_id"], f["is_type"]) for f in kept] == [
         (41, False), (43, True)]
+
+
+def test_pane_count_reads_none_when_empty():
+    assert qa.pane_count(0, 0, u"on") == u"none"
+    assert qa.pane_count(2, 3, u"on") == u"2 of 3 on"
+    assert qa.pane_count(0, 26, u"shown") == u"0 of 26 shown"
