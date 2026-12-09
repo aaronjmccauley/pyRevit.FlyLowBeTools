@@ -6,6 +6,7 @@ In-house pyRevit tools for Revit 2025 (pyRevit 6.4, IronPython 2.7), packaged as
 | --- | --- | --- | --- |
 | Update & Reload (v1.1.0) | FlyLow | Pull the latest FlyLowBeTools from GitHub and reload pyRevit in one click (Shift+click: reload only), once Valet Lite and Schedule Master are closed | [docs/reload.md](docs/reload.md) |
 | Valet Lite (v2.2.0) | Library | Family browser: search office libraries with thumbnails, load only the types you need, place them or drag them into a view | [docs/valet-lite.md](docs/valet-lite.md) |
+| MatList (v0.1) | Materials | A panel that stays open with every material name (Favorites, Used in model, Loaded but unused) and its image: click a name to copy it into a material parameter | [docs/matlist.md](docs/matlist.md) |
 | Schedule Master (v3.3.1) | Schedules | Edit and QA/QC a schedule in an Excel-style grid: add any parameter as a column, switch filters off to see what it leaves out, edit every area across schemes, then save as one reviewed Revit undo step without touching the schedule itself | [docs/schedule-master.md](docs/schedule-master.md) |
 | Rename&Dup (v1.2.2) | Views | Duplicate and rename views, sheets, legends, schedules and model and detail group types in one window: prefix, suffix, find and replace, or a full rename with tokens and a counter, with a live clash-checked preview | [docs/rename-dup.md](docs/rename-dup.md) |
 | NoMoreCopy1 (v1.2.0) | Views | Toggle: duplicate one view or sheet and a rename box pops up (a sheet's views too), so "Copy 1" names never stick | [docs/no-more-copy1.md](docs/no-more-copy1.md) |
@@ -38,6 +39,7 @@ FlyLowBeTools.tab/
   bundle.yaml                     panel order, left to right (list new panels here)
   FlyLow.panel/Reload.pushbutton/
   Library.panel/ValetLite.pushbutton/
+  Materials.panel/MatList.pushbutton/
   Schedules.panel/Schedule Master.pushbutton/
   Views.panel/RenameDup.pushbutton/
   Views.panel/NoMoreCopy1.smartbutton/
@@ -51,6 +53,7 @@ lib/flylow_nomorecopy/            NoMoreCopy1: duplicate detection, rename form,
 lib/flylow_session/               Update & Reload: open-window check, GitHub fast-forward
 lib/flylow_areas/                 Area Boundaries: boundary geometry, rules, Revit engine, window
 lib/flylow_colorscheme/           ColorSchemeCopy: Replace/Merge plan, scheme reading and writing, window
+lib/flylow_matlist/              MatList: used/unused split, favourites, texture lookup, panel
 lib/flylow_tablayouts/            Tab Layouts: layout data, per-user store, view tabs and tab groups, windows
 docs/                             one page per tool
   handoffs/                       dated coding-session handoffs (YYYY.MM.DD Handoff - <Topic>.md)

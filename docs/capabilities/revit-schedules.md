@@ -46,6 +46,16 @@ Status and source rules: see [README.md](README.md).
 | Revit's schedule offers a dropdown for list values (workset, phase, level) and only keeps values from the list; text fields offer values already used in the column and accept new text. | Verified (Aaron, in Revit) | Aaron, 2026-12-07 | 2026-12-07 |
 | There is no general API to list an integer enumeration's options (a wall's Function and similar); Schedule Master offers the names already used in the column. | Inferred | | 2026-12-07 |
 
+## 5. Material takeoffs (MatList v0.1)
+
+| Claim | Status | Source | Checked |
+| --- | --- | --- | --- |
+| `ViewSchedule.CreateMaterialTakeoff(doc, ElementId.InvalidElementId)` makes a multi-category material takeoff. | Verified | [CreateMaterialTakeoff](https://help.autodesk.com/cloudhelp/2026/ENU/Revit-API-MainReference/files/html/f9d4a1d9-a8fb-5d21-e719-c7ea11c53897.htm) (Official) | 2026-12-09 |
+| Each takeoff row (before grouping) is one element and material pair, so it lists only materials of elements in the model. | Verified (the pair rule); "only placed elements" Inferred from it | Same page | 2026-12-09 |
+| In a takeoff, `ScheduleFieldType.Material` fields are parameters of the row's material (Material: Name is `MATERIAL_NAME`). | Verified (field type); the parameter id Inferred | [ScheduleFieldType](https://help.autodesk.com/cloudhelp/2026/ENU/Revit-API-MainReference/files/html/9888db7d-00d0-4fd7-a1a9-cdd1fb5fce16.htm) (Official) | 2026-12-09 |
+| With `IsItemized` false, rows that match on every sort/group field share one row. | Verified | [Working with ViewSchedule](https://help.autodesk.com/cloudhelp/2017/ENU/Revit-API/files/GUID-F66DF1E1-7EF2-4CD5-AA3F-9DEA7D92DC49.htm) (Official) | 2026-12-09 |
+| The body rows can be read with `GetCellText` inside the transaction after `doc.Regenerate()`, then the transaction rolled back. | Untested (Schedule Master reads schedules inside rolled-back transactions; MatList ignores any row that isn't a material name) | | 2026-12-09 |
+
 ## Open questions
 
 1. Does the schedule collector reflect `SetFilters` inside the transaction after `doc.Regenerate()`? If not, Schedule Master's filter pane shows the wrong rows when a filter is off.
