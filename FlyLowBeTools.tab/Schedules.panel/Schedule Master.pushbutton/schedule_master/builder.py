@@ -295,9 +295,17 @@ class BuilderState(object):
         return any(_rule_key(r) not in before for r in self.on_rules())
 
     def to_dict(self):
-        return {"category": dict(self.category),
-                "fields": [dict(f) for f in self.fields],
-                "rules": [dict(r, field=dict(r["field"])) for r in self.rules]}
+        """Plain JSON types only. Ids from Revit arrive as .NET Int64
+        (ElementId.Value), which IronPython's json can't write ("-2000100L
+        is not JSON serializable"), so every number goes through int()."""
+        return {"category": {"id": int(self.category["id"]),
+                             "name": _text(self.category.get("name") or u"")},
+                "fields": [_clean_ref(f, keep_shown=True)
+                           for f in self.fields],
+                "rules": [{"field": _clean_ref(r["field"]), "op": r["op"],
+                           "value": _text(r.get("value") or u""),
+                           "on": bool(r.get("on", True))}
+                          for r in self.rules]}
 
     @classmethod
     def from_dict(cls, name, data):
@@ -374,6 +382,14 @@ def unique_name(name, existing):
 
 # ----- the per-user file -----------------------------------------------------
 
+def _plain(value):
+    """json.dumps fallback: a .NET number (Int64...) as a Python int."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise TypeError(u"{0!r} is not JSON serializable".format(value))
+
+
 def default_path():
     base = os.environ.get("APPDATA") or os.path.expanduser("~")
     return os.path.join(base, "pyRevit", "FlyLowBeTools", FILE_NAME)
@@ -412,7 +428,8 @@ def save(path, views):
     data = {"version": VERSION,
             "views": dict((name, state.to_dict())
                           for name, state in views.items())}
-    text = json.dumps(data, indent=1, sort_keys=True, ensure_ascii=False)
+    text = json.dumps(data, indent=1, sort_keys=True, ensure_ascii=False,
+                      default=_plain)
     if not isinstance(text, _text):
         text = text.decode("utf-8")
     temp = path + ".tmp"

@@ -289,3 +289,31 @@ def test_pane_tags_added_columns_with_the_given_word():
     assert finish["tag"] == u"added · type"
     assert [i["group"] for i in items if i["key"] == u"p-1002052:inst"] == \
         [qa.GROUP_SCHEDULE]
+
+
+class _NetInt64(object):
+    """Stands in for System.Int64 (ElementId.Value in IronPython), which
+    json can't write: Aaron's 'Couldn't save your workspaces' crash."""
+
+    def __init__(self, value):
+        self.value = value
+
+    def __int__(self):
+        return self.value
+
+    def __lt__(self, other):
+        return self.value < other
+
+
+def test_save_handles_dotnet_ids(tmp_path):
+    entry = dict(AVAILABLE[1], param_id=_NetInt64(-1001203))
+    ref = B.ref_of(entry)
+    state = B.BuilderState({"id": _NetInt64(-2000100), "name": u"Columns"},
+                           u"Col QA", [dict(ref, shown=True)],
+                           [B.make_rule(ref, "HasValue")])
+    path = str(tmp_path / B.FILE_NAME)
+    B.save(path, {u"Col QA": state})
+    loaded = B.load(path)[u"Col QA"]
+    assert loaded.category["id"] == -2000100
+    assert loaded.fields[0]["bip"] == -1001203
+    assert loaded.rules[0]["field"]["bip"] == -1001203
