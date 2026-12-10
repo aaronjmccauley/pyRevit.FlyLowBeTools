@@ -8,6 +8,29 @@
         Background="{DynamicResource Bg}"
         Foreground="{DynamicResource Fg}">
     <DockPanel Margin="10">
+        <!-- Mode switch: a Revit schedule, or a working view built here
+             (Builder). Builder views are never stored in the model. -->
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8" LastChildFill="False">
+            <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                <RadioButton x:Name="ModeSchedules" GroupName="Mode" Content="Revit schedules"
+                             IsChecked="True" Style="{DynamicResource SegmentButton}"
+                             BorderThickness="1,1,0,1" Checked="on_mode_changed"
+                             ToolTip="Edit and QA/QC a schedule that exists in the model."/>
+                <RadioButton x:Name="ModeBuilder" GroupName="Mode" Content="Builder"
+                             Style="{DynamicResource SegmentButton}"
+                             BorderThickness="1" Checked="on_mode_changed"
+                             ToolTip="Build a working view of every element in a category (all columns, all doors...) without making a schedule. Saved views are yours: they work in every project and are never stored in the model."/>
+            </StackPanel>
+            <StackPanel x:Name="BuilderButtons" Orientation="Horizontal" DockPanel.Dock="Right"
+                        Visibility="Collapsed">
+                <Button x:Name="SaveViewButton" Content="Save view" Click="on_save_view"
+                        ToolTip="Save this working view (columns and filters) under a name. Saved views are yours: they work in every project and are never stored in the model."/>
+                <Button x:Name="MakeScheduleButton" Content="Make Revit schedule" Click="on_make_schedule"
+                        Margin="0"
+                        ToolTip="Create a real Revit schedule from the shown columns and the filters that are on. Only happens when you press this."/>
+            </StackPanel>
+        </DockPanel>
+
         <!-- Toolbar -->
         <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
             <Grid.ColumnDefinitions>
@@ -117,10 +140,10 @@
                     <Border Grid.Row="0" Style="{DynamicResource PaneSectionBox}"
                             BorderBrush="{DynamicResource EdgeSchedule}">
                         <StackPanel>
-                            <DockPanel Style="{DynamicResource PaneHeader}"
+                            <DockPanel x:Name="SchedHeader" Style="{DynamicResource PaneHeader}"
                                        ToolTip="The schedule's visible fields. Untick to hide a column here; the schedule keeps it.">
                                 <TextBlock x:Name="SchedCount" Style="{DynamicResource PaneCount}"/>
-                                <TextBlock Text="IN SCHEDULE" Style="{DynamicResource PaneHeading}"/>
+                                <TextBlock x:Name="SchedHeading" Text="IN SCHEDULE" Style="{DynamicResource PaneHeading}"/>
                             </DockPanel>
                             <StackPanel x:Name="SchedBody">
                                 <Border Style="{DynamicResource PaneDivider}"/>
@@ -166,6 +189,26 @@
                                     <StackPanel x:Name="FilterStack" Style="{DynamicResource PaneItems}"/>
                                 </ScrollViewer>
                             </StackPanel>
+                            <!-- Builder: add one of the tool's own filters.
+                                 They only change which rows show here. -->
+                            <StackPanel x:Name="RuleEditor" Visibility="Collapsed" Margin="6,6,0,0">
+                                <ComboBox x:Name="RuleField" IsEditable="True" IsTextSearchEnabled="True"
+                                          Margin="0,0,0,4" ToolTip="Parameter to filter on"/>
+                                <ComboBox x:Name="RuleOp" Margin="0,0,0,4" SelectionChanged="on_rule_op_changed"
+                                          ToolTip="Condition"/>
+                                <DockPanel>
+                                    <Button x:Name="RuleAdd" DockPanel.Dock="Right" Content="Add" Margin="4,0,0,0"
+                                            Padding="10,3" Click="on_rule_add"
+                                            ToolTip="Add this filter (Schedule Master only; the model never changes)."/>
+                                    <Grid>
+                                        <TextBox x:Name="RuleValue" PreviewKeyDown="on_rule_value_key"
+                                                 TextChanged="on_rule_value_changed"/>
+                                        <TextBlock x:Name="RuleValueHint" Text="Value" Margin="8,0,0,0"
+                                                   VerticalAlignment="Center" IsHitTestVisible="False"
+                                                   Style="{DynamicResource Muted}"/>
+                                    </Grid>
+                                </DockPanel>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 
@@ -180,7 +223,7 @@
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
-                            <DockPanel Grid.Row="0" Style="{DynamicResource PaneHeader}"
+                            <DockPanel x:Name="OtherHeader" Grid.Row="0" Style="{DynamicResource PaneHeader}"
                                        ToolTip="Every other parameter. Tick one to add it as a column. Columns you add live only in Schedule Master: they are never added to the Revit schedule.">
                                 <TextBlock x:Name="ParamCount" Style="{DynamicResource PaneCount}"/>
                                 <TextBlock Text="NOT SHOWN" Style="{DynamicResource PaneHeading}"/>
@@ -262,7 +305,7 @@
                     Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Accent}"
                     BorderThickness="1" Padding="6">
                 <DockPanel>
-                    <TextBlock DockPanel.Dock="Top" Margin="2,0,0,4" Style="{DynamicResource Muted}"
+                    <TextBlock x:Name="PickerTitle" DockPanel.Dock="Top" Margin="2,0,0,4" Style="{DynamicResource Muted}"
                                Text="Type to filter, Enter to open, Esc to close"/>
                     <TextBox x:Name="PickerFilter" DockPanel.Dock="Top" Margin="0,0,0,6"
                              TextChanged="on_picker_filter" PreviewKeyDown="on_picker_key"/>

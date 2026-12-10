@@ -9,12 +9,13 @@ from datetime import datetime
 
 from System import Action, TimeSpan
 from System.Collections.Generic import List
-from System.Windows import (Clipboard, Point, TextWrapping, Thickness,
-                            VerticalAlignment, Visibility)
+from System.Windows import (Clipboard, FontWeights, Point, TextWrapping,
+                            Thickness, VerticalAlignment, Visibility)
 from System.Windows import RoutedEventHandler
 from System.Windows.Controls import (
-    Canvas, CheckBox, ComboBox, DataGrid, DataGridCell, DataGridCellInfo,
-    DataGridEditAction, DataGridEditingUnit, DataGridRow,
+    Button, Canvas, CheckBox, ComboBox, DataGrid, DataGridCell,
+    DataGridCellInfo, DataGridEditAction, DataGridEditingUnit, DataGridRow,
+    Dock, DockPanel,
     ScrollChangedEventHandler, ScrollViewer, TextBlock, TextBox,
 )
 from System.Windows.Controls.Primitives import ButtonBase, ToggleButton
@@ -31,6 +32,7 @@ from Autodesk.Revit.DB import ElementId
 from pyrevit import forms, script
 
 from flylow_ui import window_place
+from schedule_master import builder as B
 from schedule_master import clipboard, config, hints, qa
 from schedule_master.bridge import Bridge
 from schedule_master.doc_watch import DocWatch
@@ -40,6 +42,10 @@ from schedule_master.revit_reader import (
 )
 from schedule_master.table_model import (
     EDITOR_CHECK, EDITOR_LIST, full_rows,
+)
+from schedule_master.revit_builder import (
+    builder_element_ids, list_categories, make_schedule, open_view,
+    read_builder,
 )
 from schedule_master.revit_writer import preflight, save
 from schedule_master.ui import theme
@@ -72,6 +78,16 @@ def _save_last(unique_id):
         script.save_config()
     except Exception:
         pass
+
+
+def _same_view(a, b):
+    """True when two models show the same schedule, or the same working
+    view (same category and saved name)."""
+    if a is None or b is None or a.schedule_id != b.schedule_id:
+        return False
+    if a.builder is None or b.builder is None:
+        return a.builder is None and b.builder is None
+    return a.builder.name == b.builder.name
 
 
 class MainWindow(forms.WPFWindow):
@@ -111,6 +127,18 @@ class MainWindow(forms.WPFWindow):
         # areas). Applied options only: a reload sets it once it succeeds.
         self.options = qa.ViewOptions()
         self.pane_items = []
+        # Builder mode (builder.py): the window's mode, the user's saved
+        # views, the model's categories (read once), what the dropdown
+        # lists, and where each mode was left so switching back returns.
+        self.mode = B.MODE_SCHEDULES
+        self.views = {}
+        self.views_error = None
+        self.categories = None
+        self.picker_kind = "schedules"
+        self.schedule_memory = None   # (schedule id, options)
+        self.builder_memory = None    # options of the last working view
+        self.rule_fields = []         # entries behind the Add filter list
+        self.ready = False
 
         self.bridge = Bridge(self.logger)
         self.bridge.start()
@@ -139,6 +167,7 @@ class MainWindow(forms.WPFWindow):
         self.HelpMark.ToolTip = hints.shortcut_text()
         self.HintText.Text = hints.hint("none")
         self.update_pending()
+        self.ready = True
         self.load_schedule_list(start_schedule_id)
 
     # ----- small helpers -------------------------------------------------------
@@ -183,9 +212,16 @@ class MainWindow(forms.WPFWindow):
 
     def update_buttons(self):
         idle = not self.busy and self.locked is None
+        building = self.model is not None and self.model.builder is not None
         self.PickerButton.IsEnabled = idle
+        self.ModeSchedules.IsEnabled = idle
+        self.ModeBuilder.IsEnabled = idle
         self.RefreshButton.IsEnabled = idle and self.model is not None
-        self.ItemizeBox.IsEnabled = idle and self.model is not None
+        self.ItemizeBox.IsEnabled = (idle and self.model is not None
+                                     and not building)
+        self.SaveViewButton.IsEnabled = idle and building
+        self.MakeScheduleButton.IsEnabled = idle and building
+        self.RuleEditor.IsEnabled = idle and building
         self.ParamStack.IsEnabled = idle and self.model is not None
         self.FilterStack.IsEnabled = idle and self.model is not None
         self.SaveButton.IsEnabled = (idle and self.model is not None
@@ -269,8 +305,8 @@ class MainWindow(forms.WPFWindow):
                 self.EmptyText.Text = (u"Choose a schedule to edit." if result
                                        else u"This project has no editable "
                                             u"schedules.")
-                if result:
-                    self.later(self.open_picker)
+                if result and self.mode == B.MODE_SCHEDULES:
+                    self.later(lambda: self.open_picker("schedules"))
 
         self.bridge.submit("list schedules", work, done)
 
@@ -287,12 +323,16 @@ class MainWindow(forms.WPFWindow):
 
         def work(uiapp):
             self.check_doc()
+            if options.builder is not None:
+                return read_builder(self.doc, options)
             return read_schedule(self.doc, schedule_id, options)
 
         def done(result, error):
             self.set_busy(False, u"")
             if error:
-                self.report_error(u"Couldn't load the schedule", str(error))
+                self.report_error(
+                    u"Couldn't load the working view" if options.builder
+                    else u"Couldn't load the schedule", str(error))
                 if self.model is not None:
                     self.build_pane()  # put the pane back as it was
                 return
@@ -316,10 +356,12 @@ class MainWindow(forms.WPFWindow):
     def set_model(self, model, stats):
         # Same schedule again (refresh): keep the user's Itemize choice.
         # A different schedule starts from its own Revit setting.
-        same = (self.model is not None
-                and self.model.schedule_id == model.schedule_id)
-        if same:
+        same = _same_view(self.model, model)
+        if model.builder is not None:
+            model.set_itemized(True)  # one row per element, always
+        if same and model.builder is None:
             model.set_itemized(bool(self.ItemizeBox.IsChecked))
+        if same:
             # Keep the pane's show/hide ticks.
             shown = dict((col.key, col.shown) for col in self.model.columns)
             for col in model.columns:
@@ -341,8 +383,12 @@ class MainWindow(forms.WPFWindow):
         ids = set(row.element_id for row in model.rows)
         ids.update(row.type_id for row in model.rows if row.type_id is not None)
         self.watch.loaded_ids = ids
-        self.PickerText.Text = (qa.ALL_AREAS_LABEL if model.all_areas
-                                else model.schedule_name)
+        if model.builder is not None:
+            self.PickerText.Text = model.builder.title()
+            self.builder_memory = self.options.copy()
+        else:
+            self.PickerText.Text = (qa.ALL_AREAS_LABEL if model.all_areas
+                                    else model.schedule_name)
         self.build_pane()
         self.show_row_count()
         self.StatusTime.Text = u"Refreshed {0}".format(
@@ -350,10 +396,22 @@ class MainWindow(forms.WPFWindow):
         if model.rows:
             self.EmptyText.Visibility = Visibility.Collapsed
         else:
-            self.EmptyText.Text = u"This schedule has no rows."
+            self.EmptyText.Text = (
+                u"No elements pass this view's filters." if model.builder
+                and model.category_count else
+                u"No elements of this category in the model." if model.builder
+                else u"This schedule has no rows.")
             self.EmptyText.Visibility = Visibility.Visible
         self.adapter.apply_filter(self.FilterBox.Text)
         self.hide_banner()
+        if model.missing:
+            self.show_banner(
+                u"This model doesn't have {0} from the saved view: {1}. "
+                u"Save view again to drop {2}.".format(
+                    u"these parameters" if len(model.missing) > 1
+                    else u"this parameter", u", ".join(model.missing),
+                    u"them" if len(model.missing) > 1 else u"it"),
+                warn=True)
         self.update_pending()
         self.update_hint()
         if stats["rows"] > config.LARGE_SCHEDULE_ROWS:
@@ -372,6 +430,9 @@ class MainWindow(forms.WPFWindow):
         out = stats.get("excluded", 0)
         if out:
             rows = u"{0} ({1} not in schedule)".format(rows, out)
+        filtered = stats.get("filtered", 0)
+        if filtered:
+            rows = u"{0} ({1} hidden by filters)".format(rows, filtered)
         self.StatusRows.Text = u"{0} · {1} · read in {2:.1f} s".format(
             rows, _plural(shown, u"column"), stats["ms"] / 1000.0)
 
@@ -394,7 +455,16 @@ class MainWindow(forms.WPFWindow):
 
     # ----- schedule picker -----------------------------------------------------
 
-    def open_picker(self):
+    def open_picker(self, kind=None):
+        if kind is not None:
+            self.picker_kind = kind
+        self.PickerTitle.Text = {
+            "schedules": u"Type to filter, Enter to open, Esc to close",
+            "builder": u"Pick a saved view or start a new one · Del deletes "
+                       u"a saved view",
+            "categories": u"New view: choose a category (elements in this "
+                          u"model)",
+        }[self.picker_kind]
         self.PickerFilter.Text = u""
         self.fill_picker()
         self.PickerPanel.Visibility = Visibility.Visible
@@ -403,18 +473,32 @@ class MainWindow(forms.WPFWindow):
     def close_picker(self):
         self.PickerPanel.Visibility = Visibility.Collapsed
 
+    def _picker_entries(self):
+        """[(id, label)] for the dropdown and the id now shown."""
+        model = self.model
+        if self.picker_kind == "builder":
+            current = (model.builder.name if model is not None
+                       and model.builder is not None else None)
+            return B.picker_entries(self.views), current
+        if self.picker_kind == "categories":
+            current = (model.builder.category["id"] if model is not None
+                       and model.builder is not None else None)
+            return [(cid, u"{0}  ({1})".format(name, count))
+                    for cid, name, count in (self.categories or [])], current
+        current = None
+        if model is not None and model.builder is None:
+            current = qa.ALL_AREAS if model.all_areas else model.schedule_id
+        entries = list(self.schedules)
+        # Every area across schemes: offered only from an area schedule.
+        if model is not None and model.is_area and model.builder is None:
+            entries.insert(0, (qa.ALL_AREAS, qa.ALL_AREAS_LABEL))
+        return entries, current
+
     def fill_picker(self):
         needle = (self.PickerFilter.Text or u"").strip().lower()
         self.PickerList.Items.Clear()
         self.picker_ids = []
-        model = self.model
-        current = None
-        if model is not None:
-            current = qa.ALL_AREAS if model.all_areas else model.schedule_id
-        entries = list(self.schedules)
-        # Every area across schemes: offered only from an area schedule.
-        if model is not None and model.is_area:
-            entries.insert(0, (qa.ALL_AREAS, qa.ALL_AREAS_LABEL))
+        entries, current = self._picker_entries()
         for schedule_id, name in entries:
             if needle and needle not in name.lower():
                 continue
@@ -431,11 +515,14 @@ class MainWindow(forms.WPFWindow):
         try:
             if self.PickerPanel.Visibility == Visibility.Visible:
                 self.close_picker()
+            elif self.mode == B.MODE_BUILDER:
+                self.load_views()
+                self.open_picker("builder")
             elif not self.schedules:
                 self.status(u"Listing schedules...")
                 self.load_schedule_list()
             else:
-                self.open_picker()
+                self.open_picker("schedules")
         except Exception:
             self.report_error(u"Couldn't open the schedule list",
                               traceback.format_exc())
@@ -444,7 +531,11 @@ class MainWindow(forms.WPFWindow):
         self.fill_picker()
 
     def on_picker_key(self, sender, args):
-        if args.Key == Key.Enter:
+        if (args.Key == Key.Delete and sender is self.PickerList
+                and self.picker_kind == "builder"):
+            self.delete_saved_view()
+            args.Handled = True
+        elif args.Key == Key.Enter:
             self.choose_schedule()
             args.Handled = True
         elif args.Key == Key.Escape:
@@ -465,6 +556,12 @@ class MainWindow(forms.WPFWindow):
         index = self.PickerList.SelectedIndex
         if index < 0 or index >= len(self.picker_ids):
             return
+        if self.picker_kind == "builder":
+            self.choose_view(self.picker_ids[index])
+            return
+        if self.picker_kind == "categories":
+            self.choose_category(index)
+            return
         self.close_picker()
         schedule_id = self.picker_ids[index]
         model = self.model
@@ -476,7 +573,8 @@ class MainWindow(forms.WPFWindow):
             new.disabled = set()
             self.apply_options(new)
             return
-        if model is not None and schedule_id == model.schedule_id:
+        if (model is not None and model.builder is None
+                and schedule_id == model.schedule_id):
             if model.all_areas:  # back from All areas to the schedule
                 new = self.options.copy()
                 new.all_areas = False
@@ -493,6 +591,419 @@ class MainWindow(forms.WPFWindow):
             u"{0} discards {1}. Continue?".format(
                 action, _plural(self.model.pending_count(), u"unsaved edit")),
             yes=True, no=True)
+
+    # ----- Builder mode ---------------------------------------------------------
+
+    def _set_mode_toggle(self, mode):
+        self.quiet_toggles = True
+        try:
+            self.ModeBuilder.IsChecked = mode == B.MODE_BUILDER
+            self.ModeSchedules.IsChecked = mode != B.MODE_BUILDER
+        finally:
+            self.quiet_toggles = False
+
+    def on_mode_changed(self, sender, args):
+        # The XAML's checked button raises this while the window loads,
+        # before __init__ has run.
+        if not getattr(self, "ready", False) or self.quiet_toggles:
+            return
+        mode = (B.MODE_BUILDER if self.ModeBuilder.IsChecked
+                else B.MODE_SCHEDULES)
+        if mode == self.mode:
+            return
+        try:
+            self.MainGrid.CommitEdit(DataGridEditingUnit.Row, True)
+            if (self.busy or self.locked
+                    or not self.confirm_discard(u"Switching mode")):
+                self._set_mode_toggle(self.mode)
+                return
+            self.switch_mode(mode)
+        except Exception:
+            self.report_error(u"Couldn't switch mode", traceback.format_exc())
+
+    def switch_mode(self, mode):
+        """Show the other mode, back where it was left."""
+        model = self.model
+        if model is not None and model.builder is None:
+            self.schedule_memory = (model.schedule_id, self.options.copy())
+        elif model is not None:
+            self.builder_memory = self.options.copy()
+        self.close_picker()
+        self.set_mode(mode)
+        self.clear_model()
+        if mode == B.MODE_BUILDER:
+            memory = self.builder_memory
+            if memory is not None:
+                self.load_schedule(memory.builder.token(),
+                                   options=memory.copy())
+                return
+            self.load_views()
+            self.EmptyText.Text = (u"Pick a saved working view, or start a "
+                                   u"new one from a category.")
+            self.open_picker("builder")
+            return
+        if self.schedule_memory is not None:
+            schedule_id, options = self.schedule_memory
+            self.load_schedule(schedule_id, options=options.copy())
+        elif self.schedules:
+            self.EmptyText.Text = u"Choose a schedule to edit."
+            self.open_picker("schedules")
+        else:
+            self.load_schedule_list()
+
+    def set_mode(self, mode):
+        """Labels, buttons and pane parts that differ between modes."""
+        self.mode = mode
+        building = mode == B.MODE_BUILDER
+        self._set_mode_toggle(mode)
+        self.BuilderButtons.Visibility = self._shown(building)
+        self.ItemizeBox.Visibility = self._shown(not building)
+        self.RuleEditor.Visibility = self._shown(building)
+        self.PickerButton.ToolTip = (u"Choose a working view" if building
+                                     else u"Choose a schedule")
+        self.SchedHeading.Text = u"IN VIEW" if building else u"IN SCHEDULE"
+        if building:
+            self.SchedHeader.ToolTip = (
+                u"This working view's columns. Untick to hide one; Save view "
+                u"remembers it.")
+            self.OtherHeader.ToolTip = (
+                u"Every other parameter of the category. Tick one to add it "
+                u"as a column; Save view keeps it in the view.")
+        else:
+            self.SchedHeader.ToolTip = (
+                u"The schedule's visible fields. Untick to hide a column "
+                u"here; the schedule keeps it.")
+            self.OtherHeader.ToolTip = (
+                u"Every other parameter. Tick one to add it as a column. "
+                u"Columns you add live only in Schedule Master: they are "
+                u"never added to the Revit schedule.")
+        self.update_buttons()
+
+    def clear_model(self):
+        """Empty the grid and the pane (between modes)."""
+        self.model = None
+        self.stats = None
+        self.options = qa.ViewOptions()
+        self.fill_rect = None
+        self.FillHandle.Visibility = Visibility.Collapsed
+        self.MainGrid.ItemsSource = None
+        self.MainGrid.Columns.Clear()
+        for stack in (self.SchedStack, self.HiddenStack, self.ParamStack,
+                      self.FilterStack):
+            stack.Children.Clear()
+        for label in (self.SchedCount, self.HiddenCount, self.ParamCount,
+                      self.FilterCount):
+            label.Text = u""
+        self.watch.loaded_ids = set()
+        self.PickerText.Text = (u"Choose a working view..."
+                                if self.mode == B.MODE_BUILDER
+                                else u"Choose a schedule...")
+        self.StatusRows.Text = u""
+        self.EmptyText.Text = u""
+        self.EmptyText.Visibility = Visibility.Visible
+        self.hide_banner()
+        self.update_pending()
+
+    def load_views(self):
+        """Read the user's saved views. A damaged file is left alone (and
+        saving is refused) so it's never overwritten."""
+        try:
+            self.views = B.load(B.default_path())
+            self.views_error = None
+        except Exception as exc:
+            self.views = {}
+            self.views_error = u"{0}".format(exc)
+            self.show_banner(u"Couldn't read your saved views ({0}). Saving "
+                             u"views is off until the file is fixed."
+                             .format(self.views_error), warn=True)
+
+    def write_views(self):
+        if self.views_error:
+            self.show_banner(u"Your saved views file couldn't be read, so "
+                             u"it isn't overwritten: {0}".format(
+                                 self.views_error), warn=True)
+            return False
+        try:
+            B.save(B.default_path(), self.views)
+            return True
+        except Exception:
+            self.report_error(u"Couldn't save your views",
+                              traceback.format_exc())
+            return False
+
+    def _open_builder(self, state):
+        """Load a working view (a saved one or a new category)."""
+        if not self.confirm_discard(u"Opening another view"):
+            return
+        self.close_picker()
+        self.load_schedule(state.token(),
+                           options=qa.ViewOptions(builder=state))
+
+    def choose_view(self, view_id):
+        if view_id == B.NEW_VIEW:
+            if self.categories is not None:
+                self.open_picker("categories")
+                return
+            self.close_picker()
+            self.set_busy(True, u"Listing categories...")
+
+            def work(uiapp):
+                self.check_doc()
+                return list_categories(self.doc)
+
+            def done(result, error):
+                self.set_busy(False, u"")
+                if error:
+                    self.report_error(u"Couldn't list categories",
+                                      str(error))
+                    return
+                self.categories = result
+                self.later(lambda: self.open_picker("categories"))
+
+            self.bridge.submit("list categories", work, done)
+            return
+        state = self.views.get(view_id)
+        if state is not None:
+            self._open_builder(state.copy())
+
+    def choose_category(self, index):
+        category_id = self.picker_ids[index]
+        name = next((n for cid, n, _ in self.categories
+                     if cid == category_id), u"")
+        self._open_builder(B.BuilderState({"id": category_id,
+                                           "name": name}))
+
+    def delete_saved_view(self):
+        index = self.PickerList.SelectedIndex
+        if index < 0 or index >= len(self.picker_ids):
+            return
+        name = self.picker_ids[index]
+        if name == B.NEW_VIEW or name not in self.views:
+            return
+        if not forms.alert(u"Delete your saved view '{0}'? This can't be "
+                           u"undone.".format(name), yes=True, no=True):
+            return
+        self.load_views()
+        if name in self.views:
+            del self.views[name]
+            if not self.write_views():
+                return
+        model = self.model
+        if (model is not None and model.builder is not None
+                and model.builder.name == name):
+            # Still on screen: it becomes an unsaved view.
+            model.builder.name = None
+            self.options.builder.name = None
+            self.PickerText.Text = model.builder.title()
+        self.fill_picker()
+        self.status(u"Deleted saved view '{0}'.".format(name))
+
+    def on_save_view(self, sender, args):
+        model = self.model
+        if model is None or model.builder is None or self.busy:
+            return
+        self.MainGrid.CommitEdit(DataGridEditingUnit.Row, True)
+        state = model.builder
+        name = forms.ask_for_string(
+            default=state.name or state.category["name"],
+            prompt=u"Name this working view. Saved views are yours: they "
+                   u"work in every project and are never stored in the "
+                   u"model.",
+            title=u"Save view")
+        name = (name or u"").strip()
+        if not name:
+            return
+        self.load_views()  # pick up views saved from another Revit
+        existing = next((n for n in self.views
+                         if n.lower() == name.lower()), None)
+        if existing is not None and existing != state.name and \
+                not forms.alert(u"Replace your saved view '{0}'?".format(
+                    existing), yes=True, no=True):
+            return
+        if existing is not None:
+            del self.views[existing]
+        saved = self.options.builder.copy()
+        saved.name = name
+        saved.fields = B.fields_from_columns(model.columns, model.available)
+        self.views[name] = saved.copy()
+        if not self.write_views():
+            return
+        new = self.options.copy()
+        new.builder = saved
+        new.extra = []
+        self.load_schedule(saved.token(), keep_edits_from=model, options=new,
+                           after=lambda: self.status(
+                               u"Saved view '{0}'.".format(name)))
+
+    def on_make_schedule(self, sender, args):
+        model = self.model
+        if model is None or model.builder is None or self.busy:
+            return
+        self.MainGrid.CommitEdit(DataGridEditingUnit.Row, True)
+        state = model.builder
+        fields = [(col.param_id, col.is_type, col.heading)
+                  for col in model.columns
+                  if col.shown and col.param_id is not None
+                  and not col.virtual]
+        if not fields:
+            self.status(u"Show at least one column first.")
+            return
+        rules = [dict(info) for info in model.rules
+                 if info["on"] and not info["missing"] and "op" in info]
+        name = forms.ask_for_string(
+            default=state.name or state.category["name"],
+            prompt=u"Name the new Revit schedule. It gets the {0} shown and "
+                   u"{1} that are on.".format(
+                       _plural(len(fields), u"column"),
+                       _plural(len(rules), u"filter")),
+            title=u"Make Revit schedule")
+        name = (name or u"").strip()
+        if not name:
+            return
+        category_id = state.category["id"]
+        self.set_busy(True, u"Making the schedule...")
+
+        def work(uiapp):
+            self.check_doc()
+            result = make_schedule(self.doc, category_id, name, fields, rules)
+            try:
+                result["opened"] = open_view(uiapp, self.doc, result["id"])
+            except Exception:
+                result["opened"] = False
+            return result
+
+        def done(result, error):
+            self.set_busy(False, u"")
+            if error:
+                self.report_error(u"Couldn't make the schedule", str(error))
+                return
+            if self.schedules and not any(
+                    sid == result["id"] for sid, _ in self.schedules):
+                self.schedules.append((result["id"], result["name"]))
+                self.schedules.sort(key=lambda item: item[1].lower())
+            text = u"Made the Revit schedule '{0}'{1}.".format(
+                result["name"], u" and opened it" if result["opened"]
+                else u"")
+            if result["skipped"]:
+                text += u" Left out: " + u"; ".join(result["skipped"][:4])
+            self.show_banner(text, warn=bool(result["skipped"]))
+
+        self.bridge.submit("make schedule", work, done)
+
+    # The tool's own filters (Builder mode).
+
+    def fill_rules(self):
+        model = self.model
+        self.FilterHeader.ToolTip = (
+            u"This view's own filters: they only change which rows show "
+            u"here, never the model. Make Revit schedule turns the ones "
+            u"that are on into schedule filters.")
+        self.FilterBody.Visibility = self._shown(bool(model.rules))
+        for info in model.rules:
+            row = DockPanel()
+            row.LastChildFill = True
+            remove = Button()
+            remove.Content = u"✕"
+            remove.Style = self.FindResource("FlatButton")
+            remove.Padding = Thickness(4, 0, 4, 0)
+            remove.Margin = Thickness(4, 0, 0, 0)
+            remove.ToolTip = u"Remove this filter"
+            remove.Click += self._rule_remove_handler(info["index"])
+            DockPanel.SetDock(remove, Dock.Right)
+            row.Children.Add(remove)
+            block = TextBlock()
+            block.TextWrapping = TextWrapping.Wrap
+            block.Text = info["label"] + (u" (not in this model)"
+                                          if info["missing"] else u"")
+            box = self._check(block, info["on"] and not info["missing"],
+                              self._rule_toggle_handler(info["index"]),
+                              u"Untick to show the rows this filter hides.")
+            box.IsEnabled = not info["missing"]
+            row.Children.Add(box)
+            self.FilterStack.Children.Add(row)
+        on = sum(1 for i in model.rules if i["on"] and not i["missing"])
+        self.FilterCount.Text = qa.pane_count(on, len(model.rules), u"on")
+        self.fill_rule_editor()
+
+    def fill_rule_editor(self):
+        model = self.model
+        keep = self.RuleField.Text
+        self.rule_fields = sorted(model.available,
+                                  key=lambda e: (e["name"].lower(),
+                                                 e["is_type"]))
+        self.RuleField.Items.Clear()
+        for entry in self.rule_fields:
+            self.RuleField.Items.Add(B.ref_label(entry))
+        self.RuleField.Text = keep
+        if self.RuleOp.Items.Count == 0:
+            for _, label in B.OPERATORS:
+                self.RuleOp.Items.Add(label)
+            self.RuleOp.SelectedIndex = 0
+
+    def _rule_entry(self):
+        index = self.RuleField.SelectedIndex
+        if 0 <= index < len(self.rule_fields):
+            return self.rule_fields[index]
+        typed = (self.RuleField.Text or u"").strip().lower()
+        for entry in self.rule_fields:
+            if B.ref_label(entry).lower() == typed:
+                return entry
+        return None
+
+    def on_rule_op_changed(self, sender, args):
+        index = self.RuleOp.SelectedIndex
+        no_value = (0 <= index < len(B.OPERATORS)
+                    and B.OPERATORS[index][0] in B.NO_VALUE_OPS)
+        self.RuleValue.IsEnabled = not no_value
+
+    def on_rule_value_changed(self, sender, args):
+        self.RuleValueHint.Visibility = self._shown(not self.RuleValue.Text)
+
+    def on_rule_value_key(self, sender, args):
+        if args.Key == Key.Enter:
+            args.Handled = True
+            self.on_rule_add(None, None)
+
+    def on_rule_add(self, sender, args):
+        model = self.model
+        if model is None or model.builder is None:
+            return
+        entry = self._rule_entry()
+        if entry is None:
+            self.status(u"Pick a parameter to filter on.")
+            return
+        index = max(0, self.RuleOp.SelectedIndex)
+        op = B.OPERATORS[index][0]
+        rule = B.make_rule(B.ref_of(entry), op, self.RuleValue.Text)
+        new = self.options.copy()
+        new.builder.rules.append(rule)
+        self.RuleValue.Text = u""
+        self.apply_options(new, u"Filter added: {0} (Schedule Master only)."
+                           .format(B.rule_label(rule)))
+
+    def _rule_toggle_handler(self, index):
+        def handler(sender, args):
+            if self.quiet_toggles:
+                return
+            try:
+                new = self.options.copy()
+                new.builder.rules[index]["on"] = bool(sender.IsChecked)
+                self.apply_options(new)
+            except Exception:
+                self.report_error(u"Couldn't change the filters",
+                                  traceback.format_exc())
+        return handler
+
+    def _rule_remove_handler(self, index):
+        def handler(sender, args):
+            try:
+                new = self.options.copy()
+                del new.builder.rules[index]
+                self.apply_options(new)
+            except Exception:
+                self.report_error(u"Couldn't remove the filter",
+                                  traceback.format_exc())
+        return handler
 
     # ----- grid editing --------------------------------------------------------
 
@@ -999,9 +1510,17 @@ class MainWindow(forms.WPFWindow):
         model = self.model
         if model is None:
             return
-        self.pane_items = qa.pane_items(model.available, model.columns)
+        self.pane_items = qa.pane_items(model.available, model.columns,
+                                        self._extra_tag())
         self.fill_params()
         self.fill_filters()
+
+    def _extra_tag(self):
+        """Pane tag for a parameter ticked from Not shown: 'tool only' on a
+        Revit schedule, 'added' on a working view (Save view keeps it)."""
+        if self.model is not None and self.model.builder is not None:
+            return u"added"
+        return u"tool only"
 
     def _check(self, content, checked, handler, tooltip=None):
         box = CheckBox()
@@ -1033,10 +1552,19 @@ class MainWindow(forms.WPFWindow):
             block.TextWrapping = TextWrapping.Wrap
             block.Inlines.Add(Run(item["name"]))
             if item["tag"]:
-                tag = Run(u"  " + item["tag"])
-                tag.FontSize = 10
-                tag.SetResourceReference(TextElement.ForegroundProperty, "FgMuted")
-                block.Inlines.Add(tag)
+                # Muted tags; "type" in bold uppercase, matching the grid
+                # header's TYPE badge (editing it changes every instance).
+                parts = item["tag"].split(u" · ")
+                for i, part in enumerate(parts):
+                    is_type = part == u"type"
+                    tag = Run((u"  " if i == 0 else u" · ")
+                              + (u"TYPE" if is_type else part))
+                    tag.FontSize = 9 if is_type else 10
+                    if is_type:
+                        tag.FontWeight = FontWeights.SemiBold
+                    tag.SetResourceReference(TextElement.ForegroundProperty,
+                                             "FgMuted")
+                    block.Inlines.Add(tag)
             box = self._check(block, item["checked"],
                               self._param_handler(item))
             if item["group"] == qa.GROUP_OTHER and not item["checked"]:
@@ -1091,10 +1619,17 @@ class MainWindow(forms.WPFWindow):
         if item["column"] is not None:
             # Already read: showing or hiding it is instant. Rebuild the
             # list so labels that depend on the tick ("tool only") follow.
+            column = model.columns[item["column"]]
+            if (checked and model.builder is not None and column.extra
+                    and column.key not in self.options.extra_keys()):
+                # Read only for a filter until now: keep it as a column.
+                self.options.add_extra(column.key, column.param_id,
+                                       column.is_type, column.heading)
             self.adapter.set_column_shown(item["column"], checked)
             self.fill_rect = None
             self.FillHandle.Visibility = Visibility.Collapsed
-            self.pane_items = qa.pane_items(model.available, model.columns)
+            self.pane_items = qa.pane_items(model.available, model.columns,
+                                            self._extra_tag())
             self.later(self.fill_params)
             self.show_row_count()
             return
@@ -1107,8 +1642,10 @@ class MainWindow(forms.WPFWindow):
         new = self.options.copy()
         new.add_extra(field["key"], field["param_id"], field["is_type"],
                       field["name"])
-        self.apply_options(new, u"Added '{0}' (in Schedule Master only)."
-                           .format(field["name"]))
+        self.apply_options(new, (
+            u"Added '{0}'. Save view keeps it in this view." if model.builder
+            else u"Added '{0}' (in Schedule Master only).").format(
+                field["name"]))
 
     def on_param_search(self, sender, args):
         self.ParamSearchHint.Visibility = (Visibility.Collapsed
@@ -1120,6 +1657,9 @@ class MainWindow(forms.WPFWindow):
     def fill_filters(self):
         model = self.model
         self.FilterStack.Children.Clear()
+        if model.builder is not None:
+            self.fill_rules()
+            return
         # No filters: the group collapses to its heading line ("FILTERS
         # none"), with the reason on the heading's tooltip.
         if model.all_areas:
@@ -1252,8 +1792,12 @@ class MainWindow(forms.WPFWindow):
         def work(uiapp):
             self.check_doc()
             outcome = save(self.doc, items, keep_mine, deletes)
-            outcome["present"] = schedule_element_ids(self.doc,
-                                                      model.schedule_id)
+            if model.builder is not None:
+                outcome["present"] = builder_element_ids(
+                    self.doc, model.builder.category["id"])
+            else:
+                outcome["present"] = schedule_element_ids(self.doc,
+                                                          model.schedule_id)
             return outcome
 
         def done(outcome, error):

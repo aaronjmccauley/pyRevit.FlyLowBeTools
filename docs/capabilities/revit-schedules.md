@@ -56,6 +56,20 @@ Status and source rules: see [README.md](README.md).
 | With `IsItemized` false, rows that match on every sort/group field share one row. | Verified | [Working with ViewSchedule](https://help.autodesk.com/cloudhelp/2017/ENU/Revit-API/files/GUID-F66DF1E1-7EF2-4CD5-AA3F-9DEA7D92DC49.htm) (Official) | 2026-12-09 |
 | The body rows can be read with `GetCellText` inside the transaction after `doc.Regenerate()`, then the transaction rolled back. | Untested (Schedule Master reads schedules inside rolled-back transactions; MatList ignores any row that isn't a material name) | | 2026-12-09 |
 
+## 6. Making schedules (Schedule Master 3.4.0 Builder)
+
+| Claim | Status | Source | Checked |
+| --- | --- | --- | --- |
+| `ViewSchedule.CreateSchedule(doc, categoryId)` makes a regular schedule; it needs an open transaction, throws `ArgumentException` for a category that can't be scheduled, and for Areas without an area scheme. `InvalidElementId` makes a multi-category schedule. | Verified | [CreateSchedule(Document, ElementId)](https://help.autodesk.com/cloudhelp/2026/ENU/Revit-API-MainReference/files/html/1ecd67b8-3b02-df2e-9b85-f8254aebf570.htm) (Official) | 2026-12-09 |
+| `ViewSchedule.IsValidCategoryForSchedule(categoryId)` says whether a category can have a regular schedule. | Verified | [IsValidCategoryForSchedule](https://help.autodesk.com/cloudhelp/2026/ENU/Revit-API-MainReference/files/html/6998c7b9-a44d-9b8e-839e-fb1d23ae26d1.htm) (Official) | 2026-12-09 |
+| `ScheduleFilter` has constructors for (field id, type) and (field id, type, value) with an `ElementId`, `Double`, `Int32` or `String` value. | Verified | [ScheduleFilter class](https://help.autodesk.com/cloudhelp/2026/ENU/Revit-API-MainReference/files/html/a5dfec9f-1efd-b507-d079-eabcbf5032f8.htm) (Official) | 2026-12-09 |
+| Only some fields take value filters (Equal ... LessThanOrEqual), and Workset, Family, Type fields take only Equal / NotEqual (`ScheduleDefinition.CanFilterByValue`). | Verified | [CanFilterByValue](https://help.autodesk.com/cloudhelp/2026/ENU/Revit-API-MainReference/files/html/5732ee93-4f05-7d0f-f566-2de13efec6fd.htm) (Official) | 2026-12-09 |
+| Fields are added with `ScheduleDefinition.AddField(SchedulableField)` and filters with `AddFilter(ScheduleFilter)`. | Verified | [Creating a Schedule](https://help.autodesk.com/cloudhelp/2015/ENU/Revit-API/files/GUID-7DB8EEA6-2C4A-4BC3-A783-1C85B6776D53.htm), [Applying Filters](https://help.autodesk.com/cloudhelp/2018/CHT/Revit-API/files/GUID-A2686090-69D5-48D3-8DF9-0AC4CC4067A5.htm) (Official) | 2026-12-09 |
+| `UIDocument.RequestViewChange(view)` switches the active view after the API call returns; usable from an ExternalEvent, not while the document is modifiable or has an open transaction. | Verified | [RequestViewChange](https://help.autodesk.com/cloudhelp/2026/ENU/Revit-API-MainReference/files/html/a2e920d4-2849-282e-c25f-40a4d2cbef2d.htm) (Official) | 2026-12-09 |
+| A schedule created and its `GetSchedulableFields()` read inside a transaction that's then rolled back leaves nothing in the model and no undo step, also in workshared models. | Inferred (rollback discards changes) | | 2026-12-09 |
+| `FilteredElementCollector(doc).OfCategoryId(id).WhereElementIsNotElementType()` lists the same elements a schedule of that category would (before filters). | Inferred (a schedule can leave out some elements, e.g. nested or in-place ones; Builder may show a few more) | | 2026-12-09 |
+| Revit's schedule string filters ignore case. | Untested (Builder's own filters ignore case) | | 2026-12-09 |
+
 ## Open questions
 
 1. Does the schedule collector reflect `SetFilters` inside the transaction after `doc.Regenerate()`? If not, Schedule Master's filter pane shows the wrong rows when a filter is off.

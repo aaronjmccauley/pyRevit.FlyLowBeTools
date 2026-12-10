@@ -74,15 +74,20 @@ class ViewOptions(object):
               ([(key, param_id, is_type, name)])
     disabled  indexes of schedule filters switched off in the filter pane
     all_areas every area in the model, across schemes (area schedules only)
+    builder   a builder.BuilderState in Builder mode (a working view of a
+              category, not a Revit schedule), else None
     """
 
-    def __init__(self, extra=None, disabled=None, all_areas=False):
+    def __init__(self, extra=None, disabled=None, all_areas=False,
+                 builder=None):
         self.extra = list(extra or [])
         self.disabled = set(disabled or ())
         self.all_areas = bool(all_areas)
+        self.builder = builder
 
     def copy(self):
-        return ViewOptions(self.extra, self.disabled, self.all_areas)
+        return ViewOptions(self.extra, self.disabled, self.all_areas,
+                           self.builder.copy() if self.builder else None)
 
     def extra_keys(self):
         return [e[0] for e in self.extra]
@@ -93,12 +98,16 @@ class ViewOptions(object):
 
     def shows_excluded(self):
         """True when the grid can hold rows the schedule doesn't list."""
+        if self.builder is not None:
+            return False
         return self.all_areas or bool(self.disabled)
 
     def hides_rows_of(self, old):
         """True when moving from `old` to these options can drop rows (a
         filter switched back on, or leaving All areas), so edits on those
         rows would be lost."""
+        if self.builder is not None:
+            return self.builder.stricter_than(old.builder)
         if old.all_areas and not self.all_areas:
             return True
         if self.all_areas:
@@ -113,7 +122,7 @@ GROUP_HIDDEN = "hidden"       # Hidden in schedule
 GROUP_OTHER = "other"         # Not shown: everything else
 
 
-def pane_items(available, columns):
+def pane_items(available, columns, extra_tag=u"tool only"):
     """Rows of the parameter pane.
 
     available: [{"key", "name", "param_id", "is_type"}] from the schedule's
@@ -138,7 +147,7 @@ def pane_items(available, columns):
         checked = c is not None and bool(columns[c].shown)
         # "tool only" marks a column showing in the grid only, so it goes
         # when the parameter is unticked (the column is kept, hidden).
-        tag = u"tool only" if extra and checked else u""
+        tag = extra_tag if extra and checked else u""
         if is_type:
             tag = (tag + u" · type") if tag else u"type"
         groups[group].append({

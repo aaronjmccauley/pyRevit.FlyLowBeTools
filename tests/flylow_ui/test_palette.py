@@ -64,3 +64,4 @@ def test_pane_text_readable_on_sections():
         for key in ("Fg", "FgMuted"):
             ratio = contrast(colors[key], colors["PaneSection"])
             assert ratio >= TEXT_MIN, (theme, key, ratio)
+
