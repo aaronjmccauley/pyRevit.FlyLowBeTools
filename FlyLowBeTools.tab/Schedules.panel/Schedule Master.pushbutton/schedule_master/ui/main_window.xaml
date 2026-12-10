@@ -192,9 +192,9 @@
                             <!-- Builder: add one of the tool's own filters.
                                  They only change which rows show here. -->
                             <StackPanel x:Name="RuleEditor" Visibility="Collapsed" Margin="6,6,0,0">
-                                <ComboBox x:Name="RuleField" IsEditable="True" IsTextSearchEnabled="True"
+                                <ComboBox x:Name="RuleField" Style="{DynamicResource PaneCombo}" IsEditable="True" IsTextSearchEnabled="True"
                                           Margin="0,0,0,4" ToolTip="Parameter to filter on"/>
-                                <ComboBox x:Name="RuleOp" Margin="0,0,0,4" SelectionChanged="on_rule_op_changed"
+                                <ComboBox x:Name="RuleOp" Style="{DynamicResource PaneCombo}" Margin="0,0,0,4" SelectionChanged="on_rule_op_changed"
                                           ToolTip="Condition"/>
                                 <DockPanel>
                                     <Button x:Name="RuleAdd" DockPanel.Dock="Right" Content="Add" Margin="4,0,0,0"
