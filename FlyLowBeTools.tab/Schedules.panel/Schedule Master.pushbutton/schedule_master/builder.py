@@ -1,10 +1,14 @@
 # -*- coding: utf-8 -*-
-"""Builder mode: working views built inside Schedule Master. Pure Python,
-2/3 compatible.
+"""Builder mode: list every element of a category inside Schedule Master,
+and save setups as workspaces. Pure Python, 2/3 compatible.
 
-A working view is a category (Columns, Doors...), the parameters to show
-and the tool's own filters. It lists every element of the category in the
-model; nothing about it is ever stored in the model. Saved views live in
+In Builder the window has two dropdowns (agreed with Aaron 2026-12-10):
+Category (every category a schedule can be made for; picking one lists its
+elements) and Workspace (optional: every saved setup, the main way to switch
+between QA/QC checks). A workspace is a category, the parameters to show
+and the tool's own filters. Nothing about it is ever stored in the model.
+(The code calls the on-screen setup a "view" and saved ones "views".)
+Workspaces live in
 one JSON file per user, so they follow the user across projects and stay
 personal (in case of a firm rollout):
 
@@ -33,9 +37,6 @@ FILE_NAME = "schedule_master_views.json"
 MODE_SCHEDULES = "schedules"
 MODE_BUILDER = "builder"
 
-# Picker entry that starts a new view.
-NEW_VIEW = u"__new__"
-NEW_VIEW_LABEL = u"New view..."
 
 # TableModel.schedule_id of a builder view (one per category).
 TOKEN_PREFIX = u"builder:"
@@ -275,9 +276,8 @@ class BuilderState(object):
                             self.rules)
 
     def title(self):
-        if self.name:
-            return u"{0} · {1}".format(self.name, self.category["name"])
-        return u"New view · {0} (unsaved)".format(self.category["name"])
+        """The workspace dropdown's text."""
+        return self.name or u"No workspace"
 
     def token(self):
         return token(self.category["id"])
@@ -423,11 +423,16 @@ def save(path, views):
     os.rename(temp, path)
 
 
-def picker_entries(views):
-    """[(id, label)] for the Builder dropdown: New view first, then saved
-    views by name."""
-    entries = [(NEW_VIEW, NEW_VIEW_LABEL)]
-    for name in sorted(views, key=lambda n: n.lower()):
-        entries.append((name, u"{0}  ·  {1}".format(
-            name, views[name].category["name"])))
-    return entries
+def category_entries(categories):
+    """[(id, label)] for the Category dropdown: every category a schedule
+    can be made for, with its element count ("Columns  (24)"; empty ones
+    too). `categories` is [(id, name, count)], already sorted by name."""
+    return [(cid, u"{0}  ({1})".format(name, count))
+            for cid, name, count in categories or []]
+
+
+def workspace_entries(views):
+    """[(name, label)] for the Workspace dropdown: every saved workspace by
+    name, whatever its category ("Column heights  ·  Columns")."""
+    return [(name, u"{0}  ·  {1}".format(name, views[name].category["name"]))
+            for name in sorted(views, key=lambda n: n.lower())]

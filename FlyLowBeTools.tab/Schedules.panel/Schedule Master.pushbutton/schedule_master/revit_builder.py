@@ -12,7 +12,7 @@ one of them.
 from System.Diagnostics import Stopwatch
 
 from Autodesk.Revit.DB import (
-    BuiltInCategory, BuiltInParameter, CategoryType, CheckoutStatus,
+    AreaScheme, BuiltInCategory, BuiltInParameter, CategoryType, CheckoutStatus,
     FilteredElementCollector, ScheduleFieldType, ScheduleFilter,
     ScheduleFilterType, SharedParameterElement, Transaction, ViewSchedule,
     WorksharingUtils,
@@ -33,10 +33,7 @@ from schedule_master.revit_reader import (
 )
 from schedule_master.table_model import Column, Row, TableModel
 
-# Areas need an area scheme for every schedule (CreateSchedule throws
-# without one), and Schedule Master already has All areas; left out of
-# Builder v1.
-EXCLUDED = set(int(c) for c in (BuiltInCategory.OST_Areas,))
+AREAS = int(BuiltInCategory.OST_Areas)
 
 # Columns a new view starts with, when the category has them: Family and
 # Type, the first level parameter found, Mark, Comments.
@@ -55,15 +52,12 @@ def _bip_id(name):
 
 
 def list_categories(doc):
-    """[(category id, name, element count)] of model categories a schedule
-    can be made for and that have at least one element, by name."""
+    """[(category id, name, element count)] of every model category a
+    schedule can be made for, empty ones included, by name."""
     found = []
     for category in doc.Settings.Categories:
         try:
             if category.CategoryType != CategoryType.Model:
-                continue
-            cid = eid_value(category.Id)
-            if cid in EXCLUDED:
                 continue
             if not ViewSchedule.IsValidCategoryForSchedule(category.Id):
                 continue
@@ -71,10 +65,29 @@ def list_categories(doc):
                 category.Id).WhereElementIsNotElementType().GetElementCount()
         except Exception:
             continue
-        if count:
-            found.append((cid, category.Name, count))
+        found.append((eid_value(category.Id), category.Name, count))
     found.sort(key=lambda item: item[1].lower())
     return found
+
+
+def _first_area_scheme(doc):
+    schemes = list(FilteredElementCollector(doc).OfClass(
+        clr.GetClrType(AreaScheme)).ToElements())
+    return schemes[0] if schemes else None
+
+
+def _create_schedule(doc, category_id):
+    """A new schedule of the category. An area schedule needs an area
+    scheme: the model's first one. Returns (schedule, note or None)."""
+    if category_id == AREAS:
+        scheme = _first_area_scheme(doc)
+        if scheme is None:
+            raise RuntimeError(u"This model has no area schemes.")
+        return (ViewSchedule.CreateSchedule(doc, make_eid(category_id),
+                                            scheme.Id),
+                u"An area schedule lists one area scheme; it uses '{0}'."
+                .format(scheme.Name))
+    return ViewSchedule.CreateSchedule(doc, make_eid(category_id)), None
 
 
 def category_elements(doc, category_id):
@@ -98,7 +111,7 @@ def builder_fields(doc, category_id, elements):
     FailureRecorder().attach(transaction)
     transaction.Start()
     try:
-        temp = ViewSchedule.CreateSchedule(doc, make_eid(category_id))
+        temp, _ = _create_schedule(doc, category_id)
         found = available_fields(doc, temp.Definition, elements)
     finally:
         if transaction.HasStarted() and not transaction.HasEnded():
@@ -303,7 +316,7 @@ def make_schedule(doc, category_id, name, fields, rules):
     fields: [(param_id, is_type, heading)] in order; rules:
     [{"param_id", "is_type", "label", "op", "value", "kind", "raw",
     "spec"}]. Parameters only a filter uses are added as hidden fields.
-    Returns {"id", "name", "skipped": [text]}.
+    Returns {"id", "name", "skipped": [text], "note": text or None}.
     """
     skipped = []
     transaction = Transaction(doc, config.TRANSACTION_PREFIX
@@ -312,7 +325,7 @@ def make_schedule(doc, category_id, name, fields, rules):
     recorder.attach(transaction)
     transaction.Start()
     try:
-        schedule = ViewSchedule.CreateSchedule(doc, make_eid(category_id))
+        schedule, note = _create_schedule(doc, category_id)
         final_name = B.unique_name(name, _schedule_names(doc))
         schedule.Name = final_name
         definition = schedule.Definition
@@ -368,7 +381,8 @@ def make_schedule(doc, category_id, name, fields, rules):
     finally:
         if transaction.HasStarted() and not transaction.HasEnded():
             transaction.RollBack()
-    return {"id": schedule_id, "name": final_name, "skipped": skipped}
+    return {"id": schedule_id, "name": final_name, "skipped": skipped,
+            "note": note}
 
 
 def open_view(uiapp, doc, view_id):

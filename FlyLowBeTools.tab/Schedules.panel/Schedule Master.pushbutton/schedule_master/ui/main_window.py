@@ -13,7 +13,7 @@ from System.Windows import (Clipboard, FontWeights, Point, TextWrapping,
                             Thickness, VerticalAlignment, Visibility)
 from System.Windows import RoutedEventHandler
 from System.Windows.Controls import (
-    Button, Canvas, CheckBox, ComboBox, DataGrid, DataGridCell,
+    Button, Canvas, ListBoxItem, CheckBox, ComboBox, DataGrid, DataGridCell,
     DataGridCellInfo, DataGridEditAction, DataGridEditingUnit, DataGridRow,
     Dock, DockPanel,
     ScrollChangedEventHandler, ScrollViewer, TextBlock, TextBox,
@@ -136,7 +136,7 @@ class MainWindow(forms.WPFWindow):
         self.categories = None
         self.picker_kind = "schedules"
         self.schedule_memory = None   # (schedule id, options)
-        self.builder_memory = None    # options of the last working view
+        self.builder_memory = None    # options of the last Builder list
         self.rule_fields = []         # entries behind the Add filter list
         self.ready = False
 
@@ -216,6 +216,7 @@ class MainWindow(forms.WPFWindow):
         self.PickerButton.IsEnabled = idle
         self.ModeSchedules.IsEnabled = idle
         self.ModeBuilder.IsEnabled = idle
+        self.WorkspaceButton.IsEnabled = idle
         self.RefreshButton.IsEnabled = idle and self.model is not None
         self.ItemizeBox.IsEnabled = (idle and self.model is not None
                                      and not building)
@@ -331,7 +332,7 @@ class MainWindow(forms.WPFWindow):
             self.set_busy(False, u"")
             if error:
                 self.report_error(
-                    u"Couldn't load the working view" if options.builder
+                    u"Couldn't load the category" if options.builder
                     else u"Couldn't load the schedule", str(error))
                 if self.model is not None:
                     self.build_pane()  # put the pane back as it was
@@ -384,7 +385,8 @@ class MainWindow(forms.WPFWindow):
         ids.update(row.type_id for row in model.rows if row.type_id is not None)
         self.watch.loaded_ids = ids
         if model.builder is not None:
-            self.PickerText.Text = model.builder.title()
+            self.PickerText.Text = model.builder.category["name"]
+            self.WorkspaceText.Text = model.builder.title()
             self.builder_memory = self.options.copy()
         else:
             self.PickerText.Text = (qa.ALL_AREAS_LABEL if model.all_areas
@@ -397,7 +399,7 @@ class MainWindow(forms.WPFWindow):
             self.EmptyText.Visibility = Visibility.Collapsed
         else:
             self.EmptyText.Text = (
-                u"No elements pass this view's filters." if model.builder
+                u"No elements pass the filters." if model.builder
                 and model.category_count else
                 u"No elements of this category in the model." if model.builder
                 else u"This schedule has no rows.")
@@ -406,8 +408,8 @@ class MainWindow(forms.WPFWindow):
         self.hide_banner()
         if model.missing:
             self.show_banner(
-                u"This model doesn't have {0} from the saved view: {1}. "
-                u"Save view again to drop {2}.".format(
+                u"This model doesn't have {0} from the workspace: {1}. "
+                u"Save workspace again to drop {2}.".format(
                     u"these parameters" if len(model.missing) > 1
                     else u"this parameter", u", ".join(model.missing),
                     u"them" if len(model.missing) > 1 else u"it"),
@@ -460,11 +462,21 @@ class MainWindow(forms.WPFWindow):
             self.picker_kind = kind
         self.PickerTitle.Text = {
             "schedules": u"Type to filter, Enter to open, Esc to close",
-            "builder": u"Pick a saved view or start a new one · Del deletes "
-                       u"a saved view",
-            "categories": u"New view: choose a category (elements in this "
-                          u"model)",
+            "category": u"Type to find a category, click to list its "
+                        u"elements · (n) = elements in this model",
+            "workspace": (u"Click to open · Del deletes a workspace"
+                          if self.views else
+                          u"No workspaces yet: pick a category, set it up, "
+                          u"then Save workspace"),
         }[self.picker_kind]
+        # Drop the list under the button that opened it.
+        button = (self.WorkspaceButton if self.picker_kind == "workspace"
+                  else self.PickerButton)
+        try:
+            spot = button.TranslatePoint(Point(0, 0), self.PickerPanel.Parent)
+            self.PickerPanel.Margin = Thickness(max(0.0, spot.X), 0, 0, 0)
+        except Exception:
+            self.PickerPanel.Margin = Thickness(0)
         self.PickerFilter.Text = u""
         self.fill_picker()
         self.PickerPanel.Visibility = Visibility.Visible
@@ -476,15 +488,13 @@ class MainWindow(forms.WPFWindow):
     def _picker_entries(self):
         """[(id, label)] for the dropdown and the id now shown."""
         model = self.model
-        if self.picker_kind == "builder":
-            current = (model.builder.name if model is not None
-                       and model.builder is not None else None)
-            return B.picker_entries(self.views), current
-        if self.picker_kind == "categories":
-            current = (model.builder.category["id"] if model is not None
-                       and model.builder is not None else None)
-            return [(cid, u"{0}  ({1})".format(name, count))
-                    for cid, name, count in (self.categories or [])], current
+        state = model.builder if model is not None else None
+        if self.picker_kind == "workspace":
+            return (B.workspace_entries(self.views),
+                    state.name if state is not None else None)
+        if self.picker_kind == "category":
+            return (B.category_entries(self.categories),
+                    state.category["id"] if state is not None else None)
         current = None
         if model is not None and model.builder is None:
             current = qa.ALL_AREAS if model.all_areas else model.schedule_id
@@ -513,11 +523,11 @@ class MainWindow(forms.WPFWindow):
 
     def on_picker_open(self, sender, args):
         try:
-            if self.PickerPanel.Visibility == Visibility.Visible:
+            if (self.PickerPanel.Visibility == Visibility.Visible
+                    and self.picker_kind != "workspace"):
                 self.close_picker()
             elif self.mode == B.MODE_BUILDER:
-                self.load_views()
-                self.open_picker("builder")
+                self.show_category_picker()
             elif not self.schedules:
                 self.status(u"Listing schedules...")
                 self.load_schedule_list()
@@ -532,7 +542,7 @@ class MainWindow(forms.WPFWindow):
 
     def on_picker_key(self, sender, args):
         if (args.Key == Key.Delete and sender is self.PickerList
-                and self.picker_kind == "builder"):
+                and self.picker_kind == "workspace"):
             self.delete_saved_view()
             args.Handled = True
         elif args.Key == Key.Enter:
@@ -545,8 +555,37 @@ class MainWindow(forms.WPFWindow):
         elif args.Key == Key.Down and sender is self.PickerFilter:
             self.PickerList.Focus()
 
-    def on_picker_choose(self, sender, args):
-        self.choose_schedule()
+    def on_picker_click(self, sender, args):
+        """One click on an entry opens it."""
+        node = args.OriginalSource
+        while node is not None and not isinstance(node, ListBoxItem):
+            if node is self.PickerList:
+                return
+            try:
+                node = VisualTreeHelper.GetParent(node)
+            except Exception:
+                return
+        if node is None:
+            return
+        index = self.PickerList.ItemContainerGenerator.IndexFromContainer(
+            node)
+        if index < 0:
+            return
+        self.PickerList.SelectedIndex = index
+        args.Handled = True
+        self.later(self.choose_schedule, DispatcherPriority.Input)
+
+    def on_workspace_open(self, sender, args):
+        try:
+            if (self.PickerPanel.Visibility == Visibility.Visible
+                    and self.picker_kind == "workspace"):
+                self.close_picker()
+                return
+            self.load_views()
+            self.open_picker("workspace")
+        except Exception:
+            self.report_error(u"Couldn't open the workspace list",
+                              traceback.format_exc())
 
     def on_grid_mouse_down(self, sender, args):
         if self.PickerPanel.Visibility == Visibility.Visible:
@@ -556,10 +595,10 @@ class MainWindow(forms.WPFWindow):
         index = self.PickerList.SelectedIndex
         if index < 0 or index >= len(self.picker_ids):
             return
-        if self.picker_kind == "builder":
-            self.choose_view(self.picker_ids[index])
+        if self.picker_kind == "workspace":
+            self.choose_workspace(self.picker_ids[index])
             return
-        if self.picker_kind == "categories":
+        if self.picker_kind == "category":
             self.choose_category(index)
             return
         self.close_picker()
@@ -637,10 +676,9 @@ class MainWindow(forms.WPFWindow):
                 self.load_schedule(memory.builder.token(),
                                    options=memory.copy())
                 return
-            self.load_views()
-            self.EmptyText.Text = (u"Pick a saved working view, or start a "
-                                   u"new one from a category.")
-            self.open_picker("builder")
+            self.EmptyText.Text = (u"Choose a category to list every element "
+                                   u"of it, or open a saved workspace.")
+            self.show_category_picker()
             return
         if self.schedule_memory is not None:
             schedule_id, options = self.schedule_memory
@@ -657,18 +695,23 @@ class MainWindow(forms.WPFWindow):
         building = mode == B.MODE_BUILDER
         self._set_mode_toggle(mode)
         self.BuilderButtons.Visibility = self._shown(building)
+        self.WorkspaceBar.Visibility = self._shown(building)
+        if building:
+            # Builder has no schedule, so never a hidden-fields group.
+            self.HiddenSection.Visibility = Visibility.Collapsed
         self.ItemizeBox.Visibility = self._shown(not building)
         self.RuleEditor.Visibility = self._shown(building)
-        self.PickerButton.ToolTip = (u"Choose a working view" if building
-                                     else u"Choose a schedule")
-        self.SchedHeading.Text = u"IN VIEW" if building else u"IN SCHEDULE"
+        self.PickerButton.ToolTip = (
+            u"Choose a category: lists every element of it" if building
+            else u"Choose a schedule")
+        self.SchedHeading.Text = u"COLUMNS" if building else u"IN SCHEDULE"
         if building:
             self.SchedHeader.ToolTip = (
-                u"This working view's columns. Untick to hide one; Save view "
+                u"The columns shown. Untick to hide one; Save workspace "
                 u"remembers it.")
             self.OtherHeader.ToolTip = (
                 u"Every other parameter of the category. Tick one to add it "
-                u"as a column; Save view keeps it in the view.")
+                u"as a column; Save workspace keeps it.")
         else:
             self.SchedHeader.ToolTip = (
                 u"The schedule's visible fields. Untick to hide a column "
@@ -695,9 +738,12 @@ class MainWindow(forms.WPFWindow):
                       self.FilterCount):
             label.Text = u""
         self.watch.loaded_ids = set()
-        self.PickerText.Text = (u"Choose a working view..."
+        self.PickerText.Text = (u"Choose a category..."
                                 if self.mode == B.MODE_BUILDER
                                 else u"Choose a schedule...")
+        self.WorkspaceText.Text = u"No workspace"
+        if self.mode == B.MODE_BUILDER:
+            self.HiddenSection.Visibility = Visibility.Collapsed
         self.StatusRows.Text = u""
         self.EmptyText.Text = u""
         self.EmptyText.Visibility = Visibility.Visible
@@ -713,13 +759,13 @@ class MainWindow(forms.WPFWindow):
         except Exception as exc:
             self.views = {}
             self.views_error = u"{0}".format(exc)
-            self.show_banner(u"Couldn't read your saved views ({0}). Saving "
-                             u"views is off until the file is fixed."
+            self.show_banner(u"Couldn't read your workspaces ({0}). Saving "
+                             u"workspaces is off until the file is fixed."
                              .format(self.views_error), warn=True)
 
     def write_views(self):
         if self.views_error:
-            self.show_banner(u"Your saved views file couldn't be read, so "
+            self.show_banner(u"Your workspaces file couldn't be read, so "
                              u"it isn't overwritten: {0}".format(
                                  self.views_error), warn=True)
             return False
@@ -727,42 +773,44 @@ class MainWindow(forms.WPFWindow):
             B.save(B.default_path(), self.views)
             return True
         except Exception:
-            self.report_error(u"Couldn't save your views",
+            self.report_error(u"Couldn't save your workspaces",
                               traceback.format_exc())
             return False
 
     def _open_builder(self, state):
-        """Load a working view (a saved one or a new category)."""
-        if not self.confirm_discard(u"Opening another view"):
+        """Load a category, fresh or from a workspace."""
+        if not self.confirm_discard(u"Opening another category or "
+                                    u"workspace"):
             return
         self.close_picker()
         self.load_schedule(state.token(),
                            options=qa.ViewOptions(builder=state))
 
-    def choose_view(self, view_id):
-        if view_id == B.NEW_VIEW:
-            if self.categories is not None:
-                self.open_picker("categories")
-                return
-            self.close_picker()
-            self.set_busy(True, u"Listing categories...")
-
-            def work(uiapp):
-                self.check_doc()
-                return list_categories(self.doc)
-
-            def done(result, error):
-                self.set_busy(False, u"")
-                if error:
-                    self.report_error(u"Couldn't list categories",
-                                      str(error))
-                    return
-                self.categories = result
-                self.later(lambda: self.open_picker("categories"))
-
-            self.bridge.submit("list categories", work, done)
+    def show_category_picker(self):
+        """Open the Category dropdown; the model's categories are read the
+        first time."""
+        if self.categories is not None:
+            self.open_picker("category")
             return
-        state = self.views.get(view_id)
+        self.close_picker()
+        self.set_busy(True, u"Listing categories...")
+
+        def work(uiapp):
+            self.check_doc()
+            return list_categories(self.doc)
+
+        def done(result, error):
+            self.set_busy(False, u"")
+            if error:
+                self.report_error(u"Couldn't list categories", str(error))
+                return
+            self.categories = result
+            self.later(lambda: self.open_picker("category"))
+
+        self.bridge.submit("list categories", work, done)
+
+    def choose_workspace(self, name):
+        state = self.views.get(name)
         if state is not None:
             self._open_builder(state.copy())
 
@@ -778,9 +826,9 @@ class MainWindow(forms.WPFWindow):
         if index < 0 or index >= len(self.picker_ids):
             return
         name = self.picker_ids[index]
-        if name == B.NEW_VIEW or name not in self.views:
+        if name not in self.views:
             return
-        if not forms.alert(u"Delete your saved view '{0}'? This can't be "
+        if not forms.alert(u"Delete the workspace '{0}'? This can't be "
                            u"undone.".format(name), yes=True, no=True):
             return
         self.load_views()
@@ -791,12 +839,12 @@ class MainWindow(forms.WPFWindow):
         model = self.model
         if (model is not None and model.builder is not None
                 and model.builder.name == name):
-            # Still on screen: it becomes an unsaved view.
+            # Still on screen, just no longer saved.
             model.builder.name = None
             self.options.builder.name = None
-            self.PickerText.Text = model.builder.title()
+            self.WorkspaceText.Text = model.builder.title()
         self.fill_picker()
-        self.status(u"Deleted saved view '{0}'.".format(name))
+        self.status(u"Deleted workspace '{0}'.".format(name))
 
     def on_save_view(self, sender, args):
         model = self.model
@@ -806,10 +854,10 @@ class MainWindow(forms.WPFWindow):
         state = model.builder
         name = forms.ask_for_string(
             default=state.name or state.category["name"],
-            prompt=u"Name this working view. Saved views are yours: they "
-                   u"work in every project and are never stored in the "
-                   u"model.",
-            title=u"Save view")
+            prompt=u"Name this workspace (category, columns and filters). "
+                   u"Workspaces are yours: they work in every project and "
+                   u"are never stored in the model.",
+            title=u"Save workspace")
         name = (name or u"").strip()
         if not name:
             return
@@ -817,7 +865,7 @@ class MainWindow(forms.WPFWindow):
         existing = next((n for n in self.views
                          if n.lower() == name.lower()), None)
         if existing is not None and existing != state.name and \
-                not forms.alert(u"Replace your saved view '{0}'?".format(
+                not forms.alert(u"Replace the workspace '{0}'?".format(
                     existing), yes=True, no=True):
             return
         if existing is not None:
@@ -833,7 +881,7 @@ class MainWindow(forms.WPFWindow):
         new.extra = []
         self.load_schedule(saved.token(), keep_edits_from=model, options=new,
                            after=lambda: self.status(
-                               u"Saved view '{0}'.".format(name)))
+                               u"Saved workspace '{0}'.".format(name)))
 
     def on_make_schedule(self, sender, args):
         model = self.model
@@ -884,6 +932,8 @@ class MainWindow(forms.WPFWindow):
             text = u"Made the Revit schedule '{0}'{1}.".format(
                 result["name"], u" and opened it" if result["opened"]
                 else u"")
+            if result.get("note"):
+                text += u" " + result["note"]
             if result["skipped"]:
                 text += u" Left out: " + u"; ".join(result["skipped"][:4])
             self.show_banner(text, warn=bool(result["skipped"]))
@@ -895,7 +945,7 @@ class MainWindow(forms.WPFWindow):
     def fill_rules(self):
         model = self.model
         self.FilterHeader.ToolTip = (
-            u"This view's own filters: they only change which rows show "
+            u"Schedule Master's own filters: they only change which rows show "
             u"here, never the model. Make Revit schedule turns the ones "
             u"that are on into schedule filters.")
         self.FilterBody.Visibility = self._shown(bool(model.rules))
@@ -1517,7 +1567,7 @@ class MainWindow(forms.WPFWindow):
 
     def _extra_tag(self):
         """Pane tag for a parameter ticked from Not shown: 'tool only' on a
-        Revit schedule, 'added' on a working view (Save view keeps it)."""
+        Revit schedule, 'added' in Builder (Save workspace keeps it)."""
         if self.model is not None and self.model.builder is not None:
             return u"added"
         return u"tool only"
@@ -1643,7 +1693,7 @@ class MainWindow(forms.WPFWindow):
         new.add_extra(field["key"], field["param_id"], field["is_type"],
                       field["name"])
         self.apply_options(new, (
-            u"Added '{0}'. Save view keeps it in this view." if model.builder
+            u"Added '{0}'. Save workspace keeps it." if model.builder
             else u"Added '{0}' (in Schedule Master only).").format(
                 field["name"]))
 

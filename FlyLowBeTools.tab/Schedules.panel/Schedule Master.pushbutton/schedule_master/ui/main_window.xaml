@@ -8,8 +8,9 @@
         Background="{DynamicResource Bg}"
         Foreground="{DynamicResource Fg}">
     <DockPanel Margin="10">
-        <!-- Mode switch: a Revit schedule, or a working view built here
-             (Builder). Builder views are never stored in the model. -->
+        <!-- Mode switch: a Revit schedule, or every element of a category
+             (Builder). In Builder the Workspace dropdown sits here too:
+             optional saved setups, never stored in the model. -->
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8" LastChildFill="False">
             <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
                 <RadioButton x:Name="ModeSchedules" GroupName="Mode" Content="Revit schedules"
@@ -19,12 +20,26 @@
                 <RadioButton x:Name="ModeBuilder" GroupName="Mode" Content="Builder"
                              Style="{DynamicResource SegmentButton}"
                              BorderThickness="1" Checked="on_mode_changed"
-                             ToolTip="Build a working view of every element in a category (all columns, all doors...) without making a schedule. Saved views are yours: they work in every project and are never stored in the model."/>
+                             ToolTip="List every element of a category (all columns, all doors...) without making a schedule. Save the setup as a workspace to come back to it."/>
+            </StackPanel>
+            <StackPanel x:Name="WorkspaceBar" Orientation="Horizontal" DockPanel.Dock="Left"
+                        Margin="16,0,0,0" Visibility="Collapsed">
+                <TextBlock Text="Workspace" VerticalAlignment="Center" Margin="0,0,6,0"
+                           Style="{DynamicResource Muted}"/>
+                <Button x:Name="WorkspaceButton" Click="on_workspace_open" MinWidth="220"
+                        HorizontalContentAlignment="Left" Margin="0"
+                        ToolTip="Your saved workspaces (optional): each one opens its category, columns and filters. Yours only, in every project, never stored in the model.">
+                    <DockPanel LastChildFill="True">
+                        <TextBlock DockPanel.Dock="Right" Text="&#x25BE;" Margin="10,0,0,0"/>
+                        <TextBlock x:Name="WorkspaceText" Text="No workspace"
+                                   TextTrimming="CharacterEllipsis" MaxWidth="320"/>
+                    </DockPanel>
+                </Button>
             </StackPanel>
             <StackPanel x:Name="BuilderButtons" Orientation="Horizontal" DockPanel.Dock="Right"
                         Visibility="Collapsed">
-                <Button x:Name="SaveViewButton" Content="Save view" Click="on_save_view"
-                        ToolTip="Save this working view (columns and filters) under a name. Saved views are yours: they work in every project and are never stored in the model."/>
+                <Button x:Name="SaveViewButton" Content="Save workspace" Click="on_save_view"
+                        ToolTip="Save the category, columns and filters on screen as a workspace, to open again from the Workspace dropdown. Yours only, in every project, never stored in the model."/>
                 <Button x:Name="MakeScheduleButton" Content="Make Revit schedule" Click="on_make_schedule"
                         Margin="0"
                         ToolTip="Create a real Revit schedule from the shown columns and the filters that are on. Only happens when you press this."/>
@@ -310,7 +325,7 @@
                     <TextBox x:Name="PickerFilter" DockPanel.Dock="Top" Margin="0,0,0,6"
                              TextChanged="on_picker_filter" PreviewKeyDown="on_picker_key"/>
                     <ListBox x:Name="PickerList" MaxHeight="420" BorderThickness="0"
-                             MouseDoubleClick="on_picker_choose" PreviewKeyDown="on_picker_key"/>
+                             PreviewMouseLeftButtonUp="on_picker_click" PreviewKeyDown="on_picker_key"/>
                 </DockPanel>
             </Border>
         </Grid>
