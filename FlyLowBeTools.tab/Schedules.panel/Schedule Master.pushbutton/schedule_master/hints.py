@@ -33,7 +33,8 @@ SHORTCUTS = [
     (u"Double-click row header", u"Select and zoom to the element in Revit"),
     (u"Ctrl+S", u"Review and save (Save & Update)"),
     (u"F5", u"Refresh from the model, keeping your edits"),
-    (u"Del in the Builder view list", u"Delete a saved working view"),
+    (u"Del in the Workspace list", u"Delete a saved workspace"),
+    (u"Click a dropdown entry", u"Open it (schedule, category or workspace)"),
     (u"Enter in a filter's value box", u"Add the filter (Builder)"),
 ]
 

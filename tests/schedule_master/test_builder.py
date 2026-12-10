@@ -150,9 +150,9 @@ def test_state_copy_is_deep():
 
 def test_title_and_token():
     state = _state()
-    assert state.title() == u"Col QA · Columns"
+    assert state.title() == u"Col QA"
     state.name = None
-    assert state.title() == u"New view · Columns (unsaved)"
+    assert state.title() == u"No workspace"
     assert state.token() == u"builder:-2000100"
     assert B.is_token(state.token()) and not B.is_token(12345)
 
@@ -211,12 +211,18 @@ def test_unique_name():
     assert B.unique_name(u"  ", []) == u"Schedule"
 
 
-def test_picker_lists_new_first_then_views_by_name():
-    views = {u"b view": _state(), u"A view": _state()}
-    entries = B.picker_entries(views)
-    assert entries[0] == (B.NEW_VIEW, B.NEW_VIEW_LABEL)
-    assert [e[0] for e in entries[1:]] == [u"A view", u"b view"]
-    assert entries[1][1] == u"A view  ·  Columns"
+def test_workspace_dropdown_lists_every_workspace_by_name():
+    views = {u"b check": _state(), u"A check": _state()}
+    entries = B.workspace_entries(views)
+    assert [e[0] for e in entries] == [u"A check", u"b check"]
+    assert entries[0][1] == u"A check  ·  Columns"
+
+
+def test_category_dropdown_shows_counts_including_empty():
+    entries = B.category_entries([(-2000100, u"Columns", 24),
+                                  (-2000023, u"Doors", 0)])
+    assert entries == [(-2000100, u"Columns  (24)"),
+                       (-2000023, u"Doors  (0)")]
 
 
 # ----- the per-user file ----------------------------------------------------
