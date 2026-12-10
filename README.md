@@ -58,12 +58,13 @@ lib/flylow_tablayouts/            Tab Layouts: layout data, per-user store, view
 docs/                             one page per tool
   handoffs/                       dated coding-session handoffs (YYYY.MM.DD Handoff - <Topic>.md)
   ui-standards.md                 house look: colours, magenta icons, tagline
+  ux-standards.md                 house behaviour: wording, clicks, grids, windows, errors
   capabilities/                   what Revit, Enscape, Rhino and pyRevit are documented to do, with sources
 tests/<tool>/                     pytest suites for pure-Python code
 dev/                              developer scripts (icon generator)
 ```
 
-Add a new tool as a pushbutton folder under a panel (a new panel also goes in `FlyLowBeTools.tab/bundle.yaml`), with its docs in `docs/` and any tests in `tests/<tool>/`. New tools follow [docs/ui-standards.md](docs/ui-standards.md).
+Add a new tool as a pushbutton folder under a panel (a new panel also goes in `FlyLowBeTools.tab/bundle.yaml`), with its docs in `docs/` and any tests in `tests/<tool>/`. New tools follow [docs/ui-standards.md](docs/ui-standards.md) and [docs/ux-standards.md](docs/ux-standards.md).
 
 ## Development
 
