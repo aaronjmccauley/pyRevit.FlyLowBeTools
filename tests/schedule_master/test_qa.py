@@ -303,3 +303,43 @@ def test_pane_count_reads_none_when_empty():
     assert qa.pane_count(0, 0, u"on") == u"none"
     assert qa.pane_count(2, 3, u"on") == u"2 of 3 on"
     assert qa.pane_count(0, 26, u"shown") == u"0 of 26 shown"
+
+
+# ----- column order -----------------------------------------------------------
+
+class _Col(object):
+    def __init__(self, key):
+        self.key = key
+
+
+def test_display_order_puts_named_keys_first_then_model_order():
+    columns = [_Col(u"a"), _Col(u"b"), _Col(u"c"), _Col(u"d")]
+    assert qa.display_order(columns, [u"c", u"a"]) == [2, 0, 1, 3]
+    assert qa.display_order(columns, []) == [0, 1, 2, 3]
+    assert qa.display_order(columns, [u"gone", u"d"]) == [3, 0, 1, 2]
+
+
+def test_reorder_subset_keeps_other_columns_in_place():
+    keys = [u"a", u"x", u"b", u"c", u"y"]
+    assert qa.reorder_subset(keys, [u"c", u"a", u"b"]) == [
+        u"c", u"x", u"a", u"b", u"y"]
+
+
+def test_pane_follows_the_dragged_column_order():
+    model = make_model()
+    shown = [c.key for c in model.columns
+             if c.param_id and not c.extra and not c.hidden_field
+             and not getattr(c, "virtual", False)]
+    items = qa.pane_items(_available(), model.columns,
+                          order=list(reversed(shown)))
+    names = [i["name"] for i in items if i["group"] == qa.GROUP_SCHEDULE]
+    plain = [i["name"] for i in qa.pane_items(_available(), model.columns)
+             if i["group"] == qa.GROUP_SCHEDULE]
+    assert names == list(reversed(plain))
+
+
+def test_view_options_copy_keeps_the_order():
+    options = qa.ViewOptions(order=[u"a", u"b"])
+    clone = options.copy()
+    clone.order.append(u"c")
+    assert options.order == [u"a", u"b"]

@@ -66,6 +66,30 @@ def _plural(n, word):
     return u"{0} {1}{2}".format(n, word, u"" if n == 1 else u"s")
 
 
+def _ask(message, do_label, keep_label, title=None):
+    """A question whose buttons name what happens (never Yes/No). True
+    when the user picks do_label."""
+    return forms.alert(message, title=title,
+                       options=[do_label, keep_label]) == do_label
+
+
+def _load_collapsed():
+    try:
+        text = script.get_config().get_option(config.SECTIONS_OPTION, u"")
+        return set(p for p in (text or u"").split(u",") if p)
+    except Exception:
+        return set()
+
+
+def _save_collapsed(names):
+    try:
+        cfg = script.get_config()
+        cfg.set_option(config.SECTIONS_OPTION, u",".join(sorted(names)))
+        script.save_config()
+    except Exception:
+        pass
+
+
 def _save_last(unique_id):
     """Remember the schedule shown, so the next launch can open on it."""
     if not unique_id:
@@ -138,6 +162,10 @@ class MainWindow(forms.WPFWindow):
         self.schedule_memory = None   # (schedule id, options)
         self.builder_memory = None    # options of the last Builder list
         self.rule_fields = []         # entries behind the Add filter list
+        # Side-pane sections the user folded (remembered per user), and
+        # whether each section has anything to show.
+        self.collapsed = _load_collapsed()
+        self.section_items = {}
         self.ready = False
 
         self.bridge = Bridge(self.logger)
@@ -223,6 +251,11 @@ class MainWindow(forms.WPFWindow):
         self.SaveViewButton.IsEnabled = idle and building
         self.MakeScheduleButton.IsEnabled = idle and building
         self.RuleEditor.IsEnabled = idle and building
+        self.SortEditor.IsEnabled = idle and building
+        self.SortStack.IsEnabled = idle and building
+        self.SchedStack.IsEnabled = idle and self.model is not None
+        self.ShowButton.IsEnabled = idle and self.model is not None
+        self.DeleteRowsButton.IsEnabled = idle and self.model is not None
         self.ParamStack.IsEnabled = idle and self.model is not None
         self.FilterStack.IsEnabled = idle and self.model is not None
         self.SaveButton.IsEnabled = (idle and self.model is not None
@@ -376,7 +409,7 @@ class MainWindow(forms.WPFWindow):
         self.clip_cache = None
         self.fill_rect = None
         self.FillHandle.Visibility = Visibility.Collapsed
-        self.adapter.build(model)
+        self.adapter.build(model, self._order_keys())
         if self.adapter.template_error:
             self.logger.warning(u"Dropdown cells fell back to plain text:\n"
                                 + self.adapter.template_error)
@@ -395,16 +428,7 @@ class MainWindow(forms.WPFWindow):
         self.show_row_count()
         self.StatusTime.Text = u"Refreshed {0}".format(
             datetime.now().strftime("%H:%M"))
-        if model.rows:
-            self.EmptyText.Visibility = Visibility.Collapsed
-        else:
-            self.EmptyText.Text = (
-                u"No elements pass the filters." if model.builder
-                and model.category_count else
-                u"No elements of this category in the model." if model.builder
-                else u"This schedule has no rows.")
-            self.EmptyText.Visibility = Visibility.Visible
-        self.adapter.apply_filter(self.FilterBox.Text)
+        self.apply_search()
         self.hide_banner()
         if model.missing:
             self.show_banner(
@@ -435,6 +459,9 @@ class MainWindow(forms.WPFWindow):
         filtered = stats.get("filtered", 0)
         if filtered:
             rows = u"{0} ({1} hidden by filters)".format(rows, filtered)
+        if (self.FilterBox.Text or u"").strip():
+            rows = u"{0} · {1} match the search".format(
+                rows, self.MainGrid.Items.Count)
         self.StatusRows.Text = u"{0} · {1} · read in {2:.1f} s".format(
             rows, _plural(shown, u"column"), stats["ms"] / 1000.0)
 
@@ -447,9 +474,8 @@ class MainWindow(forms.WPFWindow):
         self.model.set_itemized(bool(self.ItemizeBox.IsChecked))
         self.fill_rect = None
         self.FillHandle.Visibility = Visibility.Collapsed
-        self.adapter.build(self.model)
-        self.adapter.apply_filter(self.FilterBox.Text)
-        self.show_row_count()
+        self.adapter.build(self.model, self._order_keys())
+        self.apply_search()
         self.update_hint()
         self.status(u"" if self.model.itemized else
                     u"Rows grouped as in Revit. Editing a grouped row changes "
@@ -461,9 +487,9 @@ class MainWindow(forms.WPFWindow):
         if kind is not None:
             self.picker_kind = kind
         self.PickerTitle.Text = {
-            "schedules": u"Type to filter, Enter to open, Esc to close",
-            "category": u"Type to find a category, click to list its "
-                        u"elements · (n) = elements in this model",
+            "schedules": u"Click a schedule to open it · Esc closes",
+            "category": u"Click a category to list its elements · "
+                        u"(n) = elements in this model",
             "workspace": (u"Click to open · Del deletes a workspace"
                           if self.views else
                           u"No workspaces yet: pick a category, set it up, "
@@ -477,7 +503,13 @@ class MainWindow(forms.WPFWindow):
             self.PickerPanel.Margin = Thickness(max(0.0, spot.X), 0, 0, 0)
         except Exception:
             self.PickerPanel.Margin = Thickness(0)
+        self.PickerFilterHint.Text = {
+            "schedules": u"Search schedules (filters this list)",
+            "category": u"Search categories (filters this list)",
+            "workspace": u"Search workspaces (filters this list)",
+        }[self.picker_kind]
         self.PickerFilter.Text = u""
+        self.PickerFilterHint.Visibility = Visibility.Visible
         self.fill_picker()
         self.PickerPanel.Visibility = Visibility.Visible
         self.PickerFilter.Focus()
@@ -538,6 +570,8 @@ class MainWindow(forms.WPFWindow):
                               traceback.format_exc())
 
     def on_picker_filter(self, sender, args):
+        self.PickerFilterHint.Visibility = self._shown(
+            not self.PickerFilter.Text)
         self.fill_picker()
 
     def on_picker_key(self, sender, args):
@@ -626,10 +660,9 @@ class MainWindow(forms.WPFWindow):
     def confirm_discard(self, action):
         if self.model is None or self.model.pending_count() == 0:
             return True
-        return forms.alert(
-            u"{0} discards {1}. Continue?".format(
-                action, _plural(self.model.pending_count(), u"unsaved edit")),
-            yes=True, no=True)
+        return _ask(u"{0} discards {1}.".format(
+            action, _plural(self.model.pending_count(), u"unsaved edit")),
+            u"Discard edits", u"Keep editing")
 
     # ----- Builder mode ---------------------------------------------------------
 
@@ -700,22 +733,29 @@ class MainWindow(forms.WPFWindow):
             # Builder has no schedule, so never a hidden-fields group.
             self.HiddenSection.Visibility = Visibility.Collapsed
         self.ItemizeBox.Visibility = self._shown(not building)
-        self.RuleEditor.Visibility = self._shown(building)
+        self.SortSection.Visibility = self._shown(building)
+        self.show_section("filters")
+        self.show_section("sort")
         self.PickerButton.ToolTip = (
             u"Choose a category: lists every element of it" if building
             else u"Choose a schedule")
         self.SchedHeading.Text = u"COLUMNS" if building else u"IN SCHEDULE"
         if building:
             self.SchedHeader.ToolTip = (
-                u"The columns shown. Untick to hide one; Save workspace "
-                u"remembers it.")
+                u"The columns shown, in order. Untick one to move it back "
+                u"to Not shown; the arrows (or dragging a header) change "
+                u"the order. Save workspace remembers it. Click the heading "
+                u"to fold the section.")
             self.OtherHeader.ToolTip = (
                 u"Every other parameter of the category. Tick one to add it "
-                u"as a column; Save workspace keeps it.")
+                u"as a column (it moves up to Columns); Save workspace keeps "
+                u"it. Click the heading to fold the section.")
         else:
             self.SchedHeader.ToolTip = (
                 u"The schedule's visible fields. Untick to hide a column "
-                u"here; the schedule keeps it.")
+                u"here; the schedule keeps it. The arrows (or dragging a "
+                u"header) change the order here only. Click the heading "
+                u"to fold the section.")
             self.OtherHeader.ToolTip = (
                 u"Every other parameter. Tick one to add it as a column. "
                 u"Columns you add live only in Schedule Master: they are "
@@ -732,11 +772,12 @@ class MainWindow(forms.WPFWindow):
         self.MainGrid.ItemsSource = None
         self.MainGrid.Columns.Clear()
         for stack in (self.SchedStack, self.HiddenStack, self.ParamStack,
-                      self.FilterStack):
+                      self.FilterStack, self.SortStack):
             stack.Children.Clear()
         for label in (self.SchedCount, self.HiddenCount, self.ParamCount,
-                      self.FilterCount):
+                      self.FilterCount, self.SortCount):
             label.Text = u""
+        self.StatusSelection.Text = u""
         self.watch.loaded_ids = set()
         self.PickerText.Text = (u"Choose a category..."
                                 if self.mode == B.MODE_BUILDER
@@ -828,8 +869,8 @@ class MainWindow(forms.WPFWindow):
         name = self.picker_ids[index]
         if name not in self.views:
             return
-        if not forms.alert(u"Delete the workspace '{0}'? This can't be "
-                           u"undone.".format(name), yes=True, no=True):
+        if not _ask(u"Delete the workspace '{0}'? This can't be undone."
+                    .format(name), u"Delete workspace", u"Keep it"):
             return
         self.load_views()
         if name in self.views:
@@ -854,7 +895,8 @@ class MainWindow(forms.WPFWindow):
         state = model.builder
         name = forms.ask_for_string(
             default=state.name or state.category["name"],
-            prompt=u"Name this workspace (category, columns and filters). "
+            prompt=u"Name this workspace (category, columns and their "
+                   u"order, filters and sort). "
                    u"Workspaces are yours: they work in every project and "
                    u"are never stored in the model.",
             title=u"Save workspace")
@@ -865,23 +907,27 @@ class MainWindow(forms.WPFWindow):
         existing = next((n for n in self.views
                          if n.lower() == name.lower()), None)
         if existing is not None and existing != state.name and \
-                not forms.alert(u"Replace the workspace '{0}'?".format(
-                    existing), yes=True, no=True):
+                not _ask(u"A workspace named '{0}' already exists.".format(
+                    existing), u"Replace workspace", u"Keep both"):
             return
         if existing is not None:
             del self.views[existing]
-        saved = self.options.builder.copy()
+        # The window keeps the workspace's columns, order, filters and
+        # sort in step as they change, so this saves what's on screen.
+        saved = state.copy()
         saved.name = name
-        saved.fields = B.fields_from_columns(model.columns, model.available)
-        self.views[name] = saved.copy()
+        saved.fields = state.present_fields(model.available)
+        self.views[name] = saved
         if not self.write_views():
             return
-        new = self.options.copy()
-        new.builder = saved
-        new.extra = []
-        self.load_schedule(saved.token(), keep_edits_from=model, options=new,
-                           after=lambda: self.status(
-                               u"Saved workspace '{0}'.".format(name)))
+        state.name = name
+        state.fields = [dict(f) for f in saved.fields]
+        self.WorkspaceText.Text = state.title()
+        self.builder_memory = self.options.copy()
+        if model.missing:
+            model.missing = []
+            self.hide_banner()
+        self.status(u"Saved workspace '{0}'.".format(name))
 
     def on_make_schedule(self, sender, args):
         model = self.model
@@ -898,10 +944,13 @@ class MainWindow(forms.WPFWindow):
             return
         rules = [dict(info) for info in model.rules
                  if info["on"] and not info["missing"] and "op" in info]
+        sorts = [(info["param_id"], info["is_type"], info["name"],
+                  info["desc"]) for info in model.sorts
+                 if not info["missing"]]
         name = forms.ask_for_string(
             default=state.name or state.category["name"],
-            prompt=u"Name the new Revit schedule. It gets the {0} shown and "
-                   u"{1} that are on.".format(
+            prompt=u"Name the new Revit schedule. It gets the {0} shown, "
+                   u"{1} that are on and the sort order.".format(
                        _plural(len(fields), u"column"),
                        _plural(len(rules), u"filter")),
             title=u"Make Revit schedule")
@@ -913,7 +962,8 @@ class MainWindow(forms.WPFWindow):
 
         def work(uiapp):
             self.check_doc()
-            result = make_schedule(self.doc, category_id, name, fields, rules)
+            result = make_schedule(self.doc, category_id, name, fields, rules,
+                                   sorts)
             try:
                 result["opened"] = open_view(uiapp, self.doc, result["id"])
             except Exception:
@@ -948,7 +998,7 @@ class MainWindow(forms.WPFWindow):
             u"Schedule Master's own filters: they only change which rows show "
             u"here, never the model. Make Revit schedule turns the ones "
             u"that are on into schedule filters.")
-        self.FilterBody.Visibility = self._shown(bool(model.rules))
+        self.show_section("filters", bool(model.rules))
         for info in model.rules:
             row = DockPanel()
             row.LastChildFill = True
@@ -974,6 +1024,7 @@ class MainWindow(forms.WPFWindow):
         on = sum(1 for i in model.rules if i["on"] and not i["missing"])
         self.FilterCount.Text = qa.pane_count(on, len(model.rules), u"on")
         self.fill_rule_editor()
+        self.fill_sorts()
 
     def fill_rule_editor(self):
         model = self.model
@@ -985,16 +1036,22 @@ class MainWindow(forms.WPFWindow):
         for entry in self.rule_fields:
             self.RuleField.Items.Add(B.ref_label(entry))
         self.RuleField.Text = keep
+        keep = self.SortField.Text
+        self.SortField.Items.Clear()
+        for entry in self.rule_fields:
+            self.SortField.Items.Add(B.ref_label(entry))
+        self.SortField.Text = keep
         if self.RuleOp.Items.Count == 0:
             for _, label in B.OPERATORS:
                 self.RuleOp.Items.Add(label)
             self.RuleOp.SelectedIndex = 0
 
-    def _rule_entry(self):
-        index = self.RuleField.SelectedIndex
+    def _rule_entry(self, combo=None):
+        combo = combo or self.RuleField
+        index = combo.SelectedIndex
         if 0 <= index < len(self.rule_fields):
             return self.rule_fields[index]
-        typed = (self.RuleField.Text or u"").strip().lower()
+        typed = (combo.Text or u"").strip().lower()
         for entry in self.rule_fields:
             if B.ref_label(entry).lower() == typed:
                 return entry
@@ -1052,6 +1109,94 @@ class MainWindow(forms.WPFWindow):
                 self.apply_options(new)
             except Exception:
                 self.report_error(u"Couldn't remove the filter",
+                                  traceback.format_exc())
+        return handler
+
+    # Sort order (Builder mode), like Revit's Sorting/Grouping tab.
+
+    def _small_button(self, text, tooltip, handler, enabled=True):
+        button = Button()
+        button.Content = text
+        button.Style = self.FindResource("FlatButton")
+        button.Padding = Thickness(4, 0, 4, 0)
+        button.Margin = Thickness(2, 0, 0, 0)
+        button.ToolTip = tooltip
+        button.IsEnabled = enabled
+        button.Click += handler
+        DockPanel.SetDock(button, Dock.Right)
+        return button
+
+    def fill_sorts(self):
+        model = self.model
+        self.SortStack.Children.Clear()
+        sorts = model.sorts or []
+        last = len(sorts) - 1
+        for pos, info in enumerate(sorts):
+            row = DockPanel()
+            row.LastChildFill = True
+            row.Margin = Thickness(0, 2, 0, 2)
+            # Docked right in reverse: ✕ ends up last on the line.
+            row.Children.Add(self._small_button(
+                u"✕", u"Remove this sort field",
+                self._sort_handler("remove", pos)))
+            row.Children.Add(self._small_button(
+                u"▼", u"Move down (sorts later)",
+                self._sort_handler("down", pos), pos < last))
+            row.Children.Add(self._small_button(
+                u"▲", u"Move up (sorts first)",
+                self._sort_handler("up", pos), pos > 0))
+            row.Children.Add(self._small_button(
+                u"Descending" if info["desc"] else u"Ascending",
+                u"Click to sort {0}".format(
+                    u"ascending" if info["desc"] else u"descending"),
+                self._sort_handler("flip", pos)))
+            block = TextBlock()
+            block.TextWrapping = TextWrapping.Wrap
+            block.VerticalAlignment = VerticalAlignment.Center
+            block.Text = u"{0}. {1}{2}".format(
+                pos + 1, info["name"],
+                u" (not in this model)" if info["missing"] else u"")
+            row.Children.Add(block)
+            self.SortStack.Children.Add(row)
+        self.SortCount.Text = (_plural(len(sorts), u"field") if sorts
+                               else u"by first 3 columns")
+        self.SortEditorLabel.Text = (u"Then sort by" if sorts
+                                     else u"Sort by")
+        self.show_section("sort", bool(sorts))
+
+    def on_sort_add(self, sender, args):
+        model = self.model
+        if model is None or model.builder is None:
+            return
+        entry = self._rule_entry(self.SortField)
+        if entry is None:
+            self.status(u"Pick a parameter to sort by.")
+            return
+        ref = B.ref_of(entry)
+        if any(B.same_ref(x["field"], ref) for x in model.builder.sorts):
+            self.status(u"Rows already sort by '{0}'.".format(entry["name"]))
+            return
+        new = self.options.copy()
+        new.builder.sorts.append({"field": ref, "desc": False})
+        self.SortField.Text = u""
+        self.apply_options(new, u"Sorting by '{0}' too.".format(
+            entry["name"]))
+
+    def _sort_handler(self, action, pos):
+        def handler(sender, args):
+            try:
+                new = self.options.copy()
+                sorts = new.builder.sorts
+                if action == "remove":
+                    del sorts[pos]
+                elif action == "flip":
+                    sorts[pos]["desc"] = not sorts[pos]["desc"]
+                else:
+                    new.builder.sorts = B.move(
+                        sorts, pos, -1 if action == "up" else 1)
+                self.apply_options(new)
+            except Exception:
+                self.report_error(u"Couldn't change the sort order",
                                   traceback.format_exc())
         return handler
 
@@ -1273,6 +1418,16 @@ class MainWindow(forms.WPFWindow):
             for vr in rows for r in self.model.members(vis_rows[vr]))
         self.HintText.Text = hints.hint(hints.context(
             False, bool(selected), bool(rows), all_deleted))
+        touched = set(vr for vr, _ in selected)
+        self.DeleteRowsButton.Content = (
+            u"Restore rows" if touched and all(
+                r in self.model.deleted for vr in touched
+                for r in self.model.members(vis_rows[vr]))
+            else u"Delete rows")
+        self.StatusSelection.Text = (
+            u"{0} selected in {1}".format(_plural(len(selected), u"cell"),
+                                          _plural(len(touched), u"row"))
+            if selected else u"")
 
     def copy_selection(self):
         selected, vis_rows, vis_cols = self.adapter.selection()
@@ -1324,10 +1479,44 @@ class MainWindow(forms.WPFWindow):
                 return
         if not isinstance(node, DataGridRowHeader) or self.model is None:
             return
-        g = self.adapter.row_index(node.DataContext)
-        element_ids = [self.model.rows[r].element_id
-                       for r in self.model.members(g)
-                       if not self.model.rows[r].gone]
+        self.show_elements([self.adapter.row_index(node.DataContext)])
+
+    def _selected_display_rows(self):
+        """Display rows that hold a selected cell, in grid order."""
+        selected, vis_rows, _ = self.adapter.selection()
+        return [vis_rows[vr] for vr in sorted(set(vr for vr, _ in selected))]
+
+    def on_show_in_revit(self, sender, args):
+        if self.model is None:
+            return
+        rows = self._selected_display_rows()
+        if not rows:
+            self.status(u"Select a cell or row first, then Show in Revit.")
+            return
+        self.show_elements(rows)
+
+    def on_delete_rows(self, sender, args):
+        if self.model is None:
+            return
+        self.MainGrid.CommitEdit(DataGridEditingUnit.Row, True)
+
+        def mark(selected, vis_rows, vis_cols):
+            rows = sorted(set(vr for vr, _ in selected))
+            if not rows:
+                self.status(u"Select the rows to delete first.")
+                return None
+            result = self.model.toggle_delete([vis_rows[vr] for vr in rows])
+            self.later(self.update_hint, DispatcherPriority.Loaded)
+            return result
+
+        self.run_edit(mark)
+
+    def show_elements(self, display_rows):
+        """Select and zoom to the elements of these display rows in Revit."""
+        model = self.model
+        element_ids = [model.rows[r].element_id
+                       for g in display_rows for r in model.members(g)
+                       if not model.rows[r].gone]
         if not element_ids:
             return
 
@@ -1342,6 +1531,9 @@ class MainWindow(forms.WPFWindow):
         def done(result, error):
             if error:
                 self.status(str(error))
+            else:
+                self.status(u"Selected {0} in Revit.".format(
+                    _plural(len(element_ids), u"element")))
 
         self.bridge.submit("show element", work, done)
 
@@ -1551,7 +1743,34 @@ class MainWindow(forms.WPFWindow):
     def on_filter_tick(self, sender, args):
         self.filter_timer.Stop()
         self.MainGrid.CommitEdit(DataGridEditingUnit.Row, True)
+        self.apply_search()
+
+    def apply_search(self):
+        """Apply the search box, then say why the grid is empty (and what
+        to do) when it is, and update the row count."""
+        model = self.model
+        if model is None:
+            return
         self.adapter.apply_filter(self.FilterBox.Text)
+        text = None
+        if not model.rows:
+            if model.builder is not None and model.category_count:
+                text = (u"No elements pass the filters. Untick or remove a "
+                        u"filter in the side pane to see them.")
+            elif model.builder is not None:
+                text = (u"This model has no elements of this category. "
+                        u"Choose another category.")
+            elif self.stats and self.stats.get("filtered"):
+                text = (u"The filters hide every row. Untick a filter in "
+                        u"the side pane to see them.")
+            else:
+                text = u"This schedule has no rows."
+        elif self.MainGrid.Items.Count == 0:
+            text = (u"No rows contain '{0}'. Clear the search box to see "
+                    u"all rows.".format(self.FilterBox.Text.strip()))
+        self.EmptyText.Text = text or u""
+        self.EmptyText.Visibility = self._shown(text is not None)
+        self.show_row_count()
 
     # ----- QA/QC side pane --------------------------------------------------------
 
@@ -1561,16 +1780,122 @@ class MainWindow(forms.WPFWindow):
         if model is None:
             return
         self.pane_items = qa.pane_items(model.available, model.columns,
-                                        self._extra_tag())
+                                        order=self._order_keys())
         self.fill_params()
         self.fill_filters()
 
-    def _extra_tag(self):
-        """Pane tag for a parameter ticked from Not shown: 'tool only' on a
-        Revit schedule, 'added' in Builder (Save workspace keeps it)."""
-        if self.model is not None and self.model.builder is not None:
-            return u"added"
-        return u"tool only"
+    # ----- side-pane sections fold ------------------------------------------
+
+    def _section_parts(self, name):
+        return {"schedule": (self.SchedChevron, [self.SchedBody]),
+                "hidden": (self.HiddenChevron, [self.HiddenBody]),
+                "filters": (self.FilterChevron, [self.FilterBody]),
+                "sort": (self.SortChevron, [self.SortBody]),
+                "other": (self.OtherChevron, [self.OtherBody])}[name]
+
+    def show_section(self, name, has_items=None):
+        """Show a section's body when it has items and isn't folded. The
+        heading line (with its count) always stays."""
+        if has_items is not None:
+            self.section_items[name] = bool(has_items)
+        has = self.section_items.get(name, False)
+        unfolded = name not in self.collapsed
+        chevron, bodies = self._section_parts(name)
+        chevron.Text = u"▾" if unfolded else u"▸"
+        for body in bodies:
+            body.Visibility = self._shown(has and unfolded)
+        building = self.mode == B.MODE_BUILDER
+        if name == "filters":
+            self.RuleEditor.Visibility = self._shown(building and unfolded)
+        elif name == "sort":
+            self.SortEditor.Visibility = self._shown(building and unfolded)
+        elif name == "other":
+            # Open, the Not shown list fills the rest of the pane; folded
+            # or empty, it shrinks to its heading line.
+            self.OtherSection.VerticalAlignment = (
+                VerticalAlignment.Stretch if has and unfolded
+                else VerticalAlignment.Top)
+
+    def on_section_click(self, sender, args):
+        name = getattr(sender, "Tag", None)
+        if not name:
+            return
+        if name in self.collapsed:
+            self.collapsed.discard(name)
+        else:
+            self.collapsed.add(name)
+        _save_collapsed(self.collapsed)
+        self.show_section(name)
+        args.Handled = True
+
+    # ----- column order ------------------------------------------------------
+
+    def _order_keys(self):
+        """Column keys in the order the grid shows them: the workspace's
+        field order in Builder, the dragged order on a schedule."""
+        model = self.model
+        if model is not None and model.builder is not None:
+            return model.builder.field_keys(model.available)
+        return list(self.options.order)
+
+    def _grid_order_keys(self):
+        """Every column's key, in the grid's display order."""
+        model = self.model
+        columns = sorted(self.MainGrid.Columns,
+                         key=lambda col: col.DisplayIndex)
+        keys = []
+        for grid_column in columns:
+            key = model.columns[self.adapter.column_index(grid_column)].key
+            if key and key not in keys:
+                keys.append(key)
+        return keys
+
+    def set_order(self, keys, message=None):
+        """Keep a new column order: in the workspace (Builder) or for this
+        schedule while the window is open."""
+        model = self.model
+        if model is None:
+            return
+        if model.builder is not None:
+            model.builder.reorder_to_keys(keys, model.available)
+        else:
+            self.options.order = list(keys)
+        self.adapter.apply_order(self._order_keys())
+        self.fill_rect = None
+        self.FillHandle.Visibility = Visibility.Collapsed
+        self.pane_items = qa.pane_items(model.available, model.columns,
+                                        order=self._order_keys())
+        self.later(self.fill_params)
+        if message:
+            self.status(message)
+
+    def on_column_reordered(self, sender, args):
+        if self.model is None:
+            return
+        try:
+            self.set_order(self._grid_order_keys(),
+                           u"Column moved. Save workspace keeps the order."
+                           if self.model.builder is not None else
+                           u"Column moved (in Schedule Master only; the "
+                           u"Revit schedule keeps its order).")
+        except Exception:
+            self.report_error(u"Couldn't move the column",
+                              traceback.format_exc())
+
+    def _move_handler(self, key, step):
+        def handler(sender, args):
+            try:
+                shown = [i["key"] for i in self.pane_items
+                         if i["group"] == qa.GROUP_SCHEDULE]
+                if key not in shown:
+                    return
+                moved = B.move(shown, shown.index(key), step)
+                self.set_order(qa.reorder_subset(self._grid_order_keys(),
+                                                 moved))
+            except Exception:
+                self.report_error(u"Couldn't move the column",
+                                  traceback.format_exc())
+        return handler
 
     def _check(self, content, checked, handler, tooltip=None):
         box = CheckBox()
@@ -1594,6 +1919,9 @@ class MainWindow(forms.WPFWindow):
         for stack in stacks.values():
             stack.Children.Clear()
         needle = self.ParamSearch.Text
+        schedule_items = []
+        last_schedule = next((i for i in reversed(self.pane_items)
+                              if i["group"] == qa.GROUP_SCHEDULE), None)
         for item in self.pane_items:
             if item["group"] == qa.GROUP_OTHER and not qa.matches(item,
                                                                   needle):
@@ -1622,18 +1950,31 @@ class MainWindow(forms.WPFWindow):
                 # own fields, so the groups read apart at a glance.
                 box.SetResourceReference(CheckBox.ForegroundProperty,
                                          "FgMuted")
+            if item["group"] == qa.GROUP_SCHEDULE:
+                # The visible column menu: move buttons beside each column
+                # (dragging a grid header does the same).
+                row = DockPanel()
+                row.LastChildFill = True
+                first = not schedule_items
+                schedule_items.append(item)
+                row.Children.Add(self._small_button(
+                    u"▼", u"Move this column right",
+                    self._move_handler(item["key"], 1),
+                    item is not last_schedule))
+                row.Children.Add(self._small_button(
+                    u"▲", u"Move this column left",
+                    self._move_handler(item["key"], -1), not first))
+                row.Children.Add(box)
+                stacks[item["group"]].Children.Add(row)
+                continue
             stacks[item["group"]].Children.Add(box)
         self.show_pane_counts()
         groups = set(i["group"] for i in self.pane_items)
         self.HiddenSection.Visibility = self._shown(
-            qa.GROUP_HIDDEN in groups)
-        self.SchedBody.Visibility = self._shown(qa.GROUP_SCHEDULE in groups)
-        has_other = qa.GROUP_OTHER in groups
-        self.OtherBody.Visibility = self._shown(has_other)
-        # An empty Not shown group shrinks to its heading line instead of
-        # filling the rest of the pane.
-        self.OtherSection.VerticalAlignment = (
-            VerticalAlignment.Stretch if has_other else VerticalAlignment.Top)
+            qa.GROUP_HIDDEN in groups and self.mode != B.MODE_BUILDER)
+        self.show_section("hidden", qa.GROUP_HIDDEN in groups)
+        self.show_section("schedule", qa.GROUP_SCHEDULE in groups)
+        self.show_section("other", qa.GROUP_OTHER in groups)
         self.later(lambda: self.ParamScroll.ScrollToVerticalOffset(offset),
                    DispatcherPriority.Loaded)
 
@@ -1666,22 +2007,14 @@ class MainWindow(forms.WPFWindow):
             return
         self.MainGrid.CommitEdit(DataGridEditingUnit.Row, True)
         item["checked"] = checked
+        if model.builder is not None:
+            self.toggle_builder_field(item, checked)
+            return
         if item["column"] is not None:
             # Already read: showing or hiding it is instant. Rebuild the
             # list so labels that depend on the tick ("tool only") follow.
-            column = model.columns[item["column"]]
-            if (checked and model.builder is not None and column.extra
-                    and column.key not in self.options.extra_keys()):
-                # Read only for a filter until now: keep it as a column.
-                self.options.add_extra(column.key, column.param_id,
-                                       column.is_type, column.heading)
             self.adapter.set_column_shown(item["column"], checked)
-            self.fill_rect = None
-            self.FillHandle.Visibility = Visibility.Collapsed
-            self.pane_items = qa.pane_items(model.available, model.columns,
-                                            self._extra_tag())
-            self.later(self.fill_params)
-            self.show_row_count()
+            self.after_columns_changed()
             return
         if not checked:
             return
@@ -1692,10 +2025,70 @@ class MainWindow(forms.WPFWindow):
         new = self.options.copy()
         new.add_extra(field["key"], field["param_id"], field["is_type"],
                       field["name"])
-        self.apply_options(new, (
-            u"Added '{0}'. Save workspace keeps it." if model.builder
-            else u"Added '{0}' (in Schedule Master only).").format(
-                field["name"]))
+        self.apply_options(new, u"Added '{0}' (in Schedule Master only)."
+                           .format(field["name"]))
+
+    def after_columns_changed(self):
+        model = self.model
+        self.fill_rect = None
+        self.FillHandle.Visibility = Visibility.Collapsed
+        self.pane_items = qa.pane_items(model.available, model.columns,
+                                        order=self._order_keys())
+        self.later(self.fill_params)
+        self.show_row_count()
+
+    def toggle_builder_field(self, item, checked):
+        """Builder: ticking a parameter in Not shown adds it to the
+        workspace's columns (it moves up to Columns, at the end); unticking
+        one in Columns takes it out again (back to Not shown). A column
+        already read (for a filter or a sort) changes in place; any other
+        is read with a reload."""
+        model = self.model
+        state = model.builder
+        field = next((f for f in model.available
+                      if f["key"] == item["key"]), None)
+        c = item["column"]
+        column = model.columns[c] if c is not None else None
+        if field is None and column is None:
+            return
+        ref = (B.ref_of(field) if field is not None else
+               {"name": column.heading, "is_type": bool(column.is_type),
+                "bip": column.param_id if (column.param_id or 0) < 0
+                else None, "guid": None})
+        name = field["name"] if field is not None else column.heading
+        in_columns = item["group"] == qa.GROUP_SCHEDULE
+        if in_columns and not checked:
+            state.remove_field(ref)
+            column.extra = True   # still read if a filter or sort uses it
+            self.adapter.set_column_shown(c, False)
+            self.adapter.refresh_header(c)
+            self.after_columns_changed()
+            self.status(u"Moved '{0}' back to Not shown.".format(name))
+            return
+        if in_columns:
+            # A column the workspace keeps hidden (shown: false).
+            index = state.field_index(ref)
+            if index is not None:
+                state.fields[index]["shown"] = True
+            self.adapter.set_column_shown(c, True)
+            self.after_columns_changed()
+            return
+        if not checked:
+            return
+        if column is not None:
+            state.add_field(ref)
+            column.extra = False
+            self.adapter.set_column_shown(c, True)
+            self.adapter.refresh_header(c)
+            self.adapter.apply_order(self._order_keys())
+            self.after_columns_changed()
+            self.status(u"Added '{0}' to the columns. Save workspace keeps "
+                        u"it.".format(name))
+            return
+        new = self.options.copy()
+        new.builder.add_field(ref)
+        self.apply_options(new, u"Added '{0}' to the columns. Save "
+                           u"workspace keeps it.".format(name))
 
     def on_param_search(self, sender, args):
         self.ParamSearchHint.Visibility = (Visibility.Collapsed
@@ -1713,7 +2106,7 @@ class MainWindow(forms.WPFWindow):
         # No filters: the group collapses to its heading line ("FILTERS
         # none"), with the reason on the heading's tooltip.
         if model.all_areas:
-            self.FilterBody.Visibility = Visibility.Collapsed
+            self.show_section("filters", False)
             self.FilterCount.Text = u"not used"
             self.FilterHeader.ToolTip = (
                 u"All areas lists every area in every scheme, so no "
@@ -1722,10 +2115,10 @@ class MainWindow(forms.WPFWindow):
             return
         self.FilterHeader.ToolTip = self.filter_tip
         if not model.filters:
-            self.FilterBody.Visibility = Visibility.Collapsed
+            self.show_section("filters", False)
             self.FilterCount.Text = qa.pane_count(0, 0, u"on")
             return
-        self.FilterBody.Visibility = Visibility.Visible
+        self.show_section("filters", True)
         for f in model.filters:
             block = TextBlock()
             block.Text = f["label"]
@@ -1770,10 +2163,10 @@ class MainWindow(forms.WPFWindow):
             return
         self.MainGrid.CommitEdit(DataGridEditingUnit.Row, True)
         if (new.hides_rows_of(self.options) and model.pending_count() > 0
-                and not forms.alert(
+                and not _ask(
                     u"Rows this hides drop out of the grid, and any unsaved "
-                    u"edits on them are discarded. Save first to keep them. "
-                    u"Continue?", yes=True, no=True)):
+                    u"edits on them are discarded. Save first to keep them.",
+                    u"Hide rows and discard", u"Keep them")):
             self.build_pane()  # put the ticks back
             return
         after = (lambda: self.status(message)) if message else None
@@ -1950,9 +2343,9 @@ class MainWindow(forms.WPFWindow):
         if self.closing_confirmed or self.locked == "closed":
             return
         if self.model is not None and self.model.pending_count() > 0:
-            if not forms.alert(u"Close and discard {0}?".format(
+            if not _ask(u"Closing discards {0}.".format(
                     _plural(self.model.pending_count(), u"unsaved edit")),
-                    yes=True, no=True):
+                    u"Close and discard", u"Keep editing"):
                 args.Cancel = True
                 return
         self.closing_confirmed = True

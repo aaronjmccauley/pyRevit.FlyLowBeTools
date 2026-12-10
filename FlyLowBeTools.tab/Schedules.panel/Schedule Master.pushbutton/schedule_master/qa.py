@@ -76,18 +76,23 @@ class ViewOptions(object):
     all_areas every area in the model, across schemes (area schedules only)
     builder   a builder.BuilderState in Builder mode (a working view of a
               category, not a Revit schedule), else None
+    order     column keys in the order the grid shows them (dragged headers
+              or the pane's move buttons); columns not named follow in
+              their own order. Builder keeps its order in builder.fields.
     """
 
     def __init__(self, extra=None, disabled=None, all_areas=False,
-                 builder=None):
+                 builder=None, order=None):
         self.extra = list(extra or [])
         self.disabled = set(disabled or ())
         self.all_areas = bool(all_areas)
         self.builder = builder
+        self.order = list(order or [])
 
     def copy(self):
         return ViewOptions(self.extra, self.disabled, self.all_areas,
-                           self.builder.copy() if self.builder else None)
+                           self.builder.copy() if self.builder else None,
+                           self.order)
 
     def extra_keys(self):
         return [e[0] for e in self.extra]
@@ -122,7 +127,28 @@ GROUP_HIDDEN = "hidden"       # Hidden in schedule
 GROUP_OTHER = "other"         # Not shown: everything else
 
 
-def pane_items(available, columns, extra_tag=u"tool only"):
+def display_order(columns, order):
+    """Model column indexes in display order: the keys in `order` first, in
+    that order, then every other column in model order."""
+    rank = dict((key, i) for i, key in enumerate(order or []))
+    big = len(rank)
+    return sorted(range(len(columns)),
+                  key=lambda c: (rank.get(columns[c].key, big), c))
+
+
+def reorder_subset(keys, subset):
+    """`keys` with the members of `subset` put in subset's order, in the
+    places they already held (the pane's move buttons reorder the shown
+    columns among themselves; hidden columns keep their places)."""
+    members = set(subset)
+    queue = list(subset)
+    out = []
+    for key in keys:
+        out.append(queue.pop(0) if key in members and queue else key)
+    return out
+
+
+def pane_items(available, columns, extra_tag=u"tool only", order=None):
     """Rows of the parameter pane.
 
     available: [{"key", "name", "param_id", "is_type"}] from the schedule's
@@ -154,7 +180,8 @@ def pane_items(available, columns, extra_tag=u"tool only"):
             "key": key, "name": name, "tag": tag, "column": c,
             "checked": checked, "group": group})
 
-    for column in columns:
+    for c in display_order(columns, order):
+        column = columns[c]
         if (getattr(column, "virtual", False) or not column.param_id
                 or column.extra or column.key in seen):
             continue

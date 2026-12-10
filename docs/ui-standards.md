@@ -94,3 +94,16 @@ If a window has keyboard shortcuts, people should never have to guess them.
 - [ ] Shortcuts shown in a bottom-left hint and a "?" list
 - [ ] Window set up with `flylow_ui.theme`; tooltips on every option and input
 - [ ] Main window reopens where it was closed (`flylow_ui.window_place`)
+
+## UX checklist gaps
+
+The UX checklist (docs/ux-standards.md) applies to every tool. What an existing tool still misses once it has been brought in line:
+
+**Schedule Master 3.6.0**
+
+- Esc closes the dropdown and cancels a cell edit, but doesn't close the window.
+- On a Revit schedule, a moved column order lasts only while the window is open; column widths and the grid's header-click sort aren't remembered. (Builder keeps column order and sort in the workspace.)
+- The Save workspace and Make Revit schedule name prompts are pyRevit's own dialog (OK button, no default focus control of ours).
+- Builder's Category and Workspace lists keep their own search box; Not shown's search filters only that group.
+- Long reads show "Loading..." but no progress bar past 10 seconds.
+

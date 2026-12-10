@@ -69,6 +69,8 @@ Status and source rules: see [README.md](README.md).
 | A schedule created and its `GetSchedulableFields()` read inside a transaction that's then rolled back leaves nothing in the model and no undo step, also in workshared models. | Inferred (rollback discards changes) | | 2026-12-09 |
 | `FilteredElementCollector(doc).OfCategoryId(id).WhereElementIsNotElementType()` lists the same elements a schedule of that category would (before filters). | Inferred (a schedule can leave out some elements, e.g. nested or in-place ones; Builder may show a few more) | | 2026-12-09 |
 | Revit's schedule string filters ignore case. | Untested (Builder's own filters ignore case) | | 2026-12-09 |
+| Sort order is added with `ScheduleDefinition.AddSortGroupField(ScheduleSortGroupField)`; a `ScheduleSortGroupField` takes a field id and a `ScheduleSortOrder` (Ascending / Descending). A hidden field can be a sort field. | Verified (hidden-field sort: Inferred, as in Revit's own Sorting/Grouping tab) | [AddSortGroupField](https://help.autodesk.com/cloudhelp/2026/ENU/Revit-API-MainReference/files/html/dec080e9-104d-1e1b-b436-b9d60a322815.htm), [ScheduleSortGroupField](https://help.autodesk.com/cloudhelp/2026/ENU/Revit-API-MainReference/files/html/526680eb-ea68-35a7-b0c5-d63459fac04d.htm) (Official) | 2026-12-10 |
+| Builder sorts like Revit: numbers and lengths by value, text "naturally" (Level 2 before Level 10), blanks first. | Inferred (Revit's exact text collation isn't documented) | | 2026-12-10 |
 
 ## Open questions
 

@@ -14,7 +14,8 @@ from System.Diagnostics import Stopwatch
 from Autodesk.Revit.DB import (
     AreaScheme, BuiltInCategory, BuiltInParameter, CategoryType, CheckoutStatus,
     FilteredElementCollector, ScheduleFieldType, ScheduleFilter,
-    ScheduleFilterType, SharedParameterElement, Transaction, ViewSchedule,
+    ScheduleFilterType, ScheduleSortGroupField, ScheduleSortOrder,
+    SharedParameterElement, Transaction, ViewSchedule,
     WorksharingUtils,
 )
 import clr
@@ -29,7 +30,7 @@ from schedule_master.revit_common import (
 )
 from schedule_master.revit_common import ParamResolver
 from schedule_master.revit_reader import (
-    _Lists, _extra_columns, _natural_key, _read_cell, available_fields,
+    _Lists, _read_cell, available_fields,
 )
 from schedule_master.table_model import Column, Row, TableModel
 
@@ -192,16 +193,18 @@ def read_builder(doc, options):
         if any(col.key == entry["key"] for col in columns):
             continue
         _view_column(columns, entry, ref.get("shown", True))
-    _extra_columns(columns, options.extra)
-    # Parameters a filter needs but the view doesn't show: read, hidden.
-    rule_entries = []
-    for rule in state.rules:
-        entry = B.resolve(rule["field"], available)
-        rule_entries.append(entry)
-        if entry is None or any(col.key == entry["key"] for col in columns):
-            continue
-        column = _view_column(columns, entry, False)
-        column.extra = True
+    # Parameters a filter or a sort needs but the view doesn't show: read,
+    # hidden, and left out of the view's columns.
+    def needed(ref):
+        entry = B.resolve(ref, available)
+        if entry is not None and not any(col.key == entry["key"]
+                                         for col in columns):
+            column = _view_column(columns, entry, False)
+            column.extra = True
+        return entry
+
+    rule_entries = [needed(rule["field"]) for rule in state.rules]
+    sort_entries = [needed(sort["field"]) for sort in state.sorts]
 
     resolver = ParamResolver(doc)
     lists = _Lists(doc)
@@ -260,9 +263,26 @@ def read_builder(doc, options):
 
     rows = [row for row in rows if keep(row)]
 
-    shown_cols = [c for c, col in enumerate(columns) if col.shown][:3]
-    for c in reversed(shown_cols):
-        rows.sort(key=lambda row: _natural_key(row.cells[c].text))
+    # Sort as Revit does: by the first sort field, then the next... With no
+    # sort set, by the first three shown columns.
+    col_of = dict((col.key, c) for c, col in enumerate(columns))
+    pane_sorts, keys = [], []
+    for i, (sort, entry) in enumerate(zip(state.sorts, sort_entries)):
+        info = {"index": i, "label": B.sort_label(sort),
+                "name": B.ref_label(sort["field"]), "desc": sort["desc"],
+                "missing": entry is None}
+        pane_sorts.append(info)
+        if entry is not None:
+            info.update({"param_id": entry["param_id"],
+                         "is_type": entry["is_type"]})
+            keys.append((col_of[entry["key"]], sort["desc"]))
+    if not keys:
+        keys = [(c, False) for c, col in enumerate(columns) if col.shown][:3]
+    for c, desc in reversed(keys):
+        kind = columns[c].kind
+        rows.sort(key=lambda row: B.sort_key(kind, row.cells[c].raw,
+                                             row.cells[c].text),
+                  reverse=desc)
 
     model = TableModel(columns, rows, state.title(), state.token())
     model.set_itemized(True)
@@ -270,6 +290,7 @@ def read_builder(doc, options):
     model.available = available
     model.filters = []
     model.rules = pane_rules
+    model.sorts = pane_sorts
     model.missing = missing
     model.category_count = total
     model.listed_count = None
@@ -310,12 +331,13 @@ def _filter_for(doc, field_id, rule):
     return ScheduleFilter(field_id, filter_type, String(text))
 
 
-def make_schedule(doc, category_id, name, fields, rules):
+def make_schedule(doc, category_id, name, fields, rules, sorts=()):
     """Create a Revit schedule from the working view.
 
     fields: [(param_id, is_type, heading)] in order; rules:
     [{"param_id", "is_type", "label", "op", "value", "kind", "raw",
-    "spec"}]. Parameters only a filter uses are added as hidden fields.
+    "spec"}]; sorts: [(param_id, is_type, label, descending)] in order.
+    Parameters only a filter or a sort uses are added as hidden fields.
     Returns {"id", "name", "skipped": [text], "note": text or None}.
     """
     skipped = []
@@ -373,6 +395,16 @@ def make_schedule(doc, category_id, name, fields, rules):
             except Exception as exc:
                 skipped.append(u"Filter '{0}': {1}".format(rule["label"],
                                                            exc))
+        for param_id, is_type, label, desc in sorts:
+            field = add(param_id, is_type, True, label)
+            if field is None:
+                continue
+            try:
+                definition.AddSortGroupField(ScheduleSortGroupField(
+                    field.FieldId, ScheduleSortOrder.Descending if desc
+                    else ScheduleSortOrder.Ascending))
+            except Exception as exc:
+                skipped.append(u"Sort '{0}': {1}".format(label, exc))
         status = transaction.Commit()
         if str(status) != "Committed":
             raise RuntimeError(u"Revit didn't make the schedule: {0}".format(

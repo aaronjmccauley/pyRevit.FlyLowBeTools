@@ -2,7 +2,7 @@
 
 A pyRevit tool that opens a Revit schedule in an Excel-style grid beside the model, for editing and for QA/QC: see what a schedule leaves out, add any parameter as a column, and fix the elements so they join the schedule, without ever changing the schedule itself. You can paste ranges from Excel, fill down, delete rows, undo, then review and save everything as **one Revit undo step**. It works in workshared models: it saves what it can and explains anything it skips.
 
-Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 3.5.1. It was called Schedule Editor up to v1.2.0.
+Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 3.6.0. It was called Schedule Editor up to v1.2.0.
 
 ## Install
 
@@ -14,7 +14,7 @@ Upgrading from Schedule Editor: pulling the repo replaces the old button. The re
 
 ## Use
 
-1. Click **Schedule Master**. It opens on the active schedule, or one selected in the Project Browser, or else the schedule you had open last time. From then on only the dropdown changes the schedule (type to filter, Enter to open). Switching views in Revit never changes it.
+1. Click **Schedule Master**. It opens on the active schedule, or one selected in the Project Browser, or else the schedule you had open last time. From then on only the dropdown changes the schedule (click one to open it; the search box filters the list). Switching views in Revit never changes it.
 2. Edit in the grid:
    - Type to replace a cell, or press F2 to edit it. Each cell edits the way Revit's own schedule does (see **Cell editors** below).
    - Ctrl+C / Ctrl+V copies and pastes, including to and from Excel.
@@ -35,11 +35,11 @@ The bottom-left corner of the window always shows the keys for what you have sel
 
 ### QA/QC: the side pane
 
-The pane on the left has four groups, top to bottom: **In schedule**, **Hidden in schedule**, **Filters** and **Not shown**. Nothing in it ever changes the Revit schedule: its fields, filters, sorting and formatting stay as they are. Ticking a parameter never moves it: its group depends only on the schedule.
+The pane on the left has four groups, top to bottom: **In schedule**, **Hidden in schedule**, **Filters** and **Not shown** (Builder adds **Sort**). Click a group's heading (with the ▾ / ▸ arrow) to fold or unfold it; the tool remembers which ones you folded. Nothing in it ever changes the Revit schedule: its fields, filters, sorting and formatting stay as they are. Ticking a parameter never moves it: its group depends only on the schedule.
 
 Each group sits in its own panel with a thin coloured left edge, so you can find where one ends and the next starts at a glance: blue for In schedule, slate for Hidden in schedule, amber for Filters, gray for Not shown. The heading is small uppercase text with the group's count on the right (for example *2 of 3 on*), and a divider line separates it from the items. An empty group shrinks to its heading line, such as *FILTERS  none*. Parameters under Not shown are dimmer until you tick one. The edge colours only mark the groups; they never mean a state.
 
-- **In schedule**: the schedule's visible fields, in schedule order. Start ticked; untick to hide a column here.
+- **In schedule**: the schedule's visible fields, in the order the grid shows them. Start ticked; untick to hide a column here. The ▲ ▼ arrows beside each one move that column left or right, the same as dragging its header in the grid. The new order lasts while the window is open and never changes the Revit schedule.
 - **Hidden in schedule**: the fields the schedule hides, often the ones it filters on. Start unticked; tick one to see it as a column. The schedule keeps it hidden. The group doesn't show when there are none.
 - **Not shown**: every other instance and type parameter this schedule can show, by name, with a search box. Only parameters of the schedule's category are listed (built-in ones, project or shared parameters bound to the category, and family parameters the elements have), each name once. Tick one to add it as a *tool only* column. It lives only in Schedule Master and is never added to the schedule, but you can edit and save its values. It stays in its place in the list, ticked.
 - Columns that aren't in the schedule have italic headers.
@@ -63,11 +63,12 @@ The switch at the top of the window picks the mode: **Revit schedules** (everyth
 
 Then:
 
-1. Add parameters from the pane as in schedule mode. The pane's groups read **Columns** and **Not shown** (with search). A parameter ticked from Not shown is tagged *added* until you save the workspace.
+1. Pick the columns in the pane. Its groups read **Columns** and **Not shown** (with search). Tick a parameter under Not shown and it moves up to Columns, at the end; untick one under Columns and it goes back to Not shown. Move columns with the ▲ ▼ arrows or by dragging a header.
 2. **Filters** in Builder are Schedule Master's own: pick a parameter, a condition (equals, contains, begins with, is greater than, has a value...) and a value, then **Add** (or Enter). Untick one to see the rows it hides, or remove it with ✕. They only change which rows show. Lengths are read in the project's units, list values (a level) by name, Yes/No as Yes or No, and text ignoring case.
-3. Edit, delete rows and **Save & Update** exactly as in schedule mode: one reviewed Revit undo step.
-4. **Save workspace** names and saves what's on screen (category, columns shown and hidden, filters). Workspaces are yours: they live in `%APPDATA%\pyRevit\FlyLowBeTools\schedule_master_views.json`, work in every project, and are never stored in the model. In the Workspace list, select one and press **Delete** to delete it. In another project, parameters are matched by built-in id, shared parameter GUID, or name; any the model doesn't have are named in the banner.
-5. **Make Revit schedule** (optional) creates a real schedule from the columns that are shown and the filters that are on, and opens it. Only when pressed. Parameters used only by a filter are added as hidden fields. A filter Revit won't take (more than 8, or a condition the field doesn't support) is left out and named in the banner. An Areas schedule lists one area scheme, so it uses the model's first scheme and says which.
+3. **Sort**, like Revit's Sorting/Grouping tab: pick a parameter and **Add**. Rows sort by the first field, then the next. Click **Ascending** / **Descending** to flip one, ▲ ▼ to change which sorts first, ✕ to remove it. With no sort, rows sort by the first three columns. Numbers and lengths sort by value and text in natural order (Level 2 before Level 10). Clicking a grid header still sorts the grid for a quick look.
+4. Edit, delete rows and **Save & Update** exactly as in schedule mode: one reviewed Revit undo step.
+5. **Save workspace** names and saves what's on screen (category, columns and their order, filters, sort). Workspaces are yours: they live in `%APPDATA%\pyRevit\FlyLowBeTools\schedule_master_views.json`, work in every project, and are never stored in the model. In the Workspace list, select one and press **Delete** to delete it. In another project, parameters are matched by built-in id, shared parameter GUID, or name; any the model doesn't have are named in the banner.
+6. **Make Revit schedule** (optional) creates a real schedule from the columns that are shown, the filters that are on and the sort order, and opens it. Only when pressed. Parameters used only by a filter or a sort are added as hidden fields. A filter Revit won't take (more than 8, or a condition the field doesn't support) is left out and named in the banner. An Areas schedule lists one area scheme, so it uses the model's first scheme and says which.
 
 One click opens an entry in any of the dropdowns (schedules, categories, workspaces).
 
@@ -75,7 +76,7 @@ Switching modes keeps where you were: going back to Revit schedules reopens the 
 
 **Type parameters** are marked in both modes: a small bold **TYPE** badge in the column header and the same **TYPE** tag in the pane (muted, not a new colour: every colour in the window already means something). Editing a type value changes every instance of that type in the model, not just the row.
 
-In Builder, rows are always itemized (one per element) and sorted by the first shown columns. Areas list every area in every scheme.
+In Builder, rows are always itemized (one per element). Areas list every area in every scheme.
 
 ### Itemize every instance
 
@@ -92,9 +93,12 @@ The checkbox only changes the editor's view; the Revit schedule keeps its own se
 
 Other controls:
 
-- **Filter rows** narrows the grid without changing the model.
+- **Search rows** narrows the grid to rows containing the text, without changing the model.
 - **Refresh** (F5) reloads values from the model and keeps your unsaved edits and deletion marks.
-- Double-click a row header to select and zoom to that element (or every element of a shared row) in Revit.
+- **Show in Revit** selects and zooms to the elements of the selected rows in Revit. Double-clicking a row header does the same for one row.
+- **Delete rows** marks the selected rows' elements for deletion (the same as Delete on whole rows); it reads **Restore rows** when they are already marked.
+- Click a column header to sort the grid by it (again to reverse). Drag a header to move the column.
+- The status bar shows how many cells and rows are selected, how many rows the filters hide and how many match the search. An empty grid says why and what to do.
 - The window reopens where you closed it (and at that size, maximised or not). If that spot isn't on a connected monitor any more, it opens centred.
 
 ### Cell editors
