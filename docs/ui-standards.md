@@ -134,7 +134,7 @@ The UX checklist (docs/ux-standards.md) applies to every tool. What an existing 
 
 - The Load window is resizable but opens centred each time instead of where it was last closed.
 
-**Valet Lite 2.5.1**
+**Valet Lite 2.5.2**
 
 - Library scans show status text, not a progress bar.
 - Colours come from its own palette (see the known gap at the top of this page).
