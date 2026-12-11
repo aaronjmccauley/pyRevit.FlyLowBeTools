@@ -5,6 +5,7 @@ In-house pyRevit tools for Revit 2025 (pyRevit 6.4, IronPython 2.7), packaged as
 | Tool | Panel | What it does | Docs |
 | --- | --- | --- | --- |
 | Update & Reload (v1.1.0) | FlyLow | Pull the latest FlyLowBeTools from GitHub and reload pyRevit in one click (Shift+click: reload only), once Valet Lite and Schedule Master are closed | [docs/reload.md](docs/reload.md) |
+| Free End Join (v0.1) | Modify | Flip Allow Join / Disallow Join on the free ends of walls (ends not joined to another wall): the selected walls, or click walls one at a time like Trim until Esc | [docs/free-end-join.md](docs/free-end-join.md) |
 | Super Align (v0.2) | Modify | A small palette in Revit's bottom-left corner that lines up whatever is selected (tags, text, detail items, families, walls, viewports on sheets) by the edges you see, also in rotated views: Left, Center, Right, Top, Middle, Bottom to the selection, a key object or a picked line, with pinned elements staying put as the anchor; plus distribute with equal gaps | [docs/super-align.md](docs/super-align.md) |
 | Valet Lite (v2.2.0) | Library | Family browser: search office libraries with thumbnails, load only the types you need, place them or drag them into a view | [docs/valet-lite.md](docs/valet-lite.md) |
 | MatList (v0.1) | Materials | A panel that stays open with every material name (Favorites, Used in model, Loaded but unused) and its image: click a name to copy it into a material parameter | [docs/matlist.md](docs/matlist.md) |
@@ -40,6 +41,7 @@ To update by hand: **FlyLow → Update & Reload**, or `pyrevit extensions update
 FlyLowBeTools.tab/
   bundle.yaml                     panel order, left to right (list new panels here)
   FlyLow.panel/Reload.pushbutton/
+  Modify.panel/FreeEndJoin.pushbutton/
   Modify.panel/SuperAlign.pushbutton/
   Library.panel/ValetLite.pushbutton/
   Materials.panel/MatList.pushbutton/
@@ -54,6 +56,7 @@ lib/flylow_rename/                shared rename engine (rules, tokens, sheet num
 lib/flylow_nomorecopy/            NoMoreCopy1: duplicate detection, rename form, listener
 lib/flylow_session/               Update & Reload: open-window check, GitHub fast-forward
 lib/flylow_colorscheme/           ColorSchemeCopy: Replace/Merge plan, scheme reading and writing, window
+lib/flylow_freeends/             Free End Join: which wall ends flip, WallUtils calls
 lib/flylow_matlist/              MatList: used/unused split, favourites, texture lookup, panel
 lib/flylow_superalign/           Super Align: align and distribute maths, view measuring, palette
 lib/flylow_tablayouts/            Tab Layouts: layout data, per-user store, view tabs and tab groups, windows
@@ -93,4 +96,4 @@ python3 -m pytest
 
 ## Versions and history
 
-Tools are versioned separately. Tags are prefixed with the tool name (`schedule-master-v2.0.0`, `valet-lite-v2.2.0`, `rename-dup-v1.1.0`, `nomorecopy1-v1.0.0`, `area-boundaries-v1.0.0`, `color-scheme-copy-v0.1`; Schedule Master's tags up to v1.2.0 use its old name, `schedule-editor-v1.2.0`). Each tool keeps its original history: Valet Lite came from `aaronjmccauley/Valet-Lite` and Schedule Master (then Schedule Editor) from its own repository.
+Tools are versioned separately. Tags are prefixed with the tool name (`schedule-master-v2.0.0`, `valet-lite-v2.2.0`, `rename-dup-v1.1.0`, `nomorecopy1-v1.0.0`, `area-boundaries-v1.0.0`, `color-scheme-copy-v0.1`, `free-end-join-v0.1`; Schedule Master's tags up to v1.2.0 use its old name, `schedule-editor-v1.2.0`). Each tool keeps its original history: Valet Lite came from `aaronjmccauley/Valet-Lite` and Schedule Master (then Schedule Editor) from its own repository.
