@@ -10,9 +10,10 @@ In-house pyRevit tools for Revit 2025 (pyRevit 6.4, IronPython 2.7), packaged as
 | Schedule Master (v3.6.1) | Schedules | Edit and QA/QC a schedule in an Excel-style grid: add any parameter as a column, switch filters off to see what it leaves out, edit every area across schemes, or build a working view of any category without a schedule (Builder), then save as one reviewed Revit undo step without touching the schedule itself | [docs/schedule-master.md](docs/schedule-master.md) |
 | Rename&Dup (v1.2.2) | Views | Duplicate and rename views, sheets, legends, schedules and model and detail group types in one window: prefix, suffix, find and replace, or a full rename with tokens and a counter, with a live clash-checked preview | [docs/rename-dup.md](docs/rename-dup.md) |
 | NoMoreCopy1 (v1.2.0) | Views | Toggle: duplicate one view or sheet and a rename box pops up (a sheet's views too), so "Copy 1" names never stick | [docs/no-more-copy1.md](docs/no-more-copy1.md) |
-| Area Boundaries (v1.2.1) | Areas | Click inside spaces (or do every space in the view) to place closed area boundary lines and tagged areas from walls, on the face or centerline your rules pick for exterior and interior walls | [docs/area-boundaries.md](docs/area-boundaries.md) |
 | ColorSchemeCopy (v0.1) | Areas | Copy a colour scheme to other area schemes, Rooms or Spaces (title, Color By parameter and every entry, used or not), with Replace or Merge | [docs/color-scheme-copy.md](docs/color-scheme-copy.md) |
 | Tab Layouts (v0.1) | Tabs | Save the open view tabs as a named layout (tab groups, floating windows, zoom) and open it again later, closing or keeping the tabs you have open | [docs/tab-layouts.md](docs/tab-layouts.md) |
+
+Retired: **Area Boundaries** (v1.2.1, archived 2026-12-11). Its code and docs are in [archive/area-boundaries/](archive/area-boundaries/README.md).
 
 ## Install
 
@@ -43,7 +44,6 @@ FlyLowBeTools.tab/
   Schedules.panel/Schedule Master.pushbutton/
   Views.panel/RenameDup.pushbutton/
   Views.panel/NoMoreCopy1.smartbutton/
-  Areas.panel/Area Boundaries.pulldown/   Place Areas and Place All buttons
   Areas.panel/ColorSchemeCopy.pushbutton/
   Tabs.panel/Tab Layouts.pulldown/        Save Layout and Load Layout buttons
 startup.py                        runs when pyRevit loads (starts NoMoreCopy1's listener)
@@ -51,7 +51,6 @@ lib/flylow_ui/                    shared UI palette and WPF theme, importable by
 lib/flylow_rename/                shared rename engine (rules, tokens, sheet numbers)
 lib/flylow_nomorecopy/            NoMoreCopy1: duplicate detection, rename form, listener
 lib/flylow_session/               Update & Reload: open-window check, GitHub fast-forward
-lib/flylow_areas/                 Area Boundaries: boundary geometry, rules, Revit engine, window
 lib/flylow_colorscheme/           ColorSchemeCopy: Replace/Merge plan, scheme reading and writing, window
 lib/flylow_matlist/              MatList: used/unused split, favourites, texture lookup, panel
 lib/flylow_tablayouts/            Tab Layouts: layout data, per-user store, view tabs and tab groups, windows
@@ -61,6 +60,7 @@ docs/                             one page per tool
   ux-standards.md                 house behaviour: wording, clicks, grids, windows, errors
   capabilities/                   what Revit, Enscape, Rhino and pyRevit are documented to do, with sources
 tests/<tool>/                     pytest suites for pure-Python code
+archive/                          retired tools, kept for reference; not loaded by pyRevit or pytest
 dev/                              developer scripts (icon generator)
 ```
 
