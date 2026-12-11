@@ -2,7 +2,7 @@
 
 A pyRevit tool that opens a Revit schedule in an Excel-style grid beside the model, for editing and for QA/QC: see what a schedule leaves out, add any parameter as a column, and fix the elements so they join the schedule, without ever changing the schedule itself. You can paste ranges from Excel, fill down, delete rows, undo, then review and save everything as **one Revit undo step**. It works in workshared models: it saves what it can and explains anything it skips.
 
-Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 3.6.0. It was called Schedule Editor up to v1.2.0.
+Targets Revit 2025, pyRevit 6.4, IronPython 2.7. Version 3.6.1. It was called Schedule Editor up to v1.2.0.
 
 ## Install
 
@@ -39,7 +39,7 @@ The pane on the left has four groups, top to bottom: **In schedule**, **Hidden i
 
 Each group sits in its own panel with a thin coloured left edge, so you can find where one ends and the next starts at a glance: blue for In schedule, slate for Hidden in schedule, amber for Filters, gray for Not shown. The heading is small uppercase text with the group's count on the right (for example *2 of 3 on*), and a divider line separates it from the items. An empty group shrinks to its heading line, such as *FILTERS  none*. Parameters under Not shown are dimmer until you tick one. The edge colours only mark the groups; they never mean a state.
 
-- **In schedule**: the schedule's visible fields, in the order the grid shows them. Start ticked; untick to hide a column here. The ▲ ▼ arrows beside each one move that column left or right, the same as dragging its header in the grid. The new order lasts while the window is open and never changes the Revit schedule.
+- **In schedule**: the schedule's visible fields, in the order the grid shows them. Start ticked; untick to hide a column here. Drag a field up or down (by its ≡ grip or anywhere on the row) to move that column; the grid follows, the same as dragging its header there. The row under the mouse also shows ▲ ▼ arrows, and **Alt+Up / Alt+Down** moves the selected field from the keyboard. The new order lasts while the window is open and never changes the Revit schedule.
 - **Hidden in schedule**: the fields the schedule hides, often the ones it filters on. Start unticked; tick one to see it as a column. The schedule keeps it hidden. The group doesn't show when there are none.
 - **Not shown**: every other instance and type parameter this schedule can show, by name, with a search box. Only parameters of the schedule's category are listed (built-in ones, project or shared parameters bound to the category, and family parameters the elements have), each name once. Tick one to add it as a *tool only* column. It lives only in Schedule Master and is never added to the schedule, but you can edit and save its values. It stays in its place in the list, ticked.
 - Columns that aren't in the schedule have italic headers.
@@ -63,7 +63,7 @@ The switch at the top of the window picks the mode: **Revit schedules** (everyth
 
 Then:
 
-1. Pick the columns in the pane. Its groups read **Columns** and **Not shown** (with search). Tick a parameter under Not shown and it moves up to Columns, at the end; untick one under Columns and it goes back to Not shown. Move columns with the ▲ ▼ arrows or by dragging a header.
+1. Pick the columns in the pane. Its groups read **Columns** and **Not shown** (with search). Tick a parameter under Not shown and it moves up to Columns, at the end; untick one under Columns and it goes back to Not shown. Move columns by dragging a field in the pane or a header in the grid (or the ▲ ▼ arrows on the row under the mouse, or Alt+Up / Alt+Down).
 2. **Filters** in Builder are Schedule Master's own: pick a parameter, a condition (equals, contains, begins with, is greater than, has a value...) and a value, then **Add** (or Enter). Untick one to see the rows it hides, or remove it with ✕. They only change which rows show. Lengths are read in the project's units, list values (a level) by name, Yes/No as Yes or No, and text ignoring case.
 3. **Sort**, like Revit's Sorting/Grouping tab: pick a parameter and **Add**. Rows sort by the first field, then the next. Click **Ascending** / **Descending** to flip one, ▲ ▼ to change which sorts first, ✕ to remove it. With no sort, rows sort by the first three columns. Numbers and lengths sort by value and text in natural order (Level 2 before Level 10). Clicking a grid header still sorts the grid for a quick look.
 4. Edit, delete rows and **Save & Update** exactly as in schedule mode: one reviewed Revit undo step.

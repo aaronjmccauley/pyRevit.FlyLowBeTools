@@ -36,10 +36,14 @@ SHORTCUTS = [
     (u"Del in the Workspace list", u"Delete a saved workspace"),
     (u"Click a dropdown entry", u"Open it (schedule, category or workspace)"),
     (u"Enter in a filter's value box", u"Add the filter (Builder)"),
-    (u"Drag a column header", u"Move the column (the pane's arrows do the "
-                              u"same; Builder: Save workspace keeps it)"),
+    (u"Drag a column header", u"Move the column (dragging its field in the "
+                              u"pane does the same; Builder: Save "
+                              u"workspace keeps it)"),
     (u"Click a column header", u"Sort the rows by it (again: reverse)"),
     (u"Click a pane heading", u"Fold or unfold that section"),
+    (u"Drag a field in Columns / In schedule", u"Move that column (the "
+                                               u"grid follows)"),
+    (u"Alt+Up / Alt+Down on a field", u"Move that column left / right"),
 ]
 
 
