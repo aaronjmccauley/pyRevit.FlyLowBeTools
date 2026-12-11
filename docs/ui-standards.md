@@ -113,6 +113,11 @@ The UX checklist (docs/ux-standards.md) applies to every tool. What an existing 
 
 - It's a dialog, so it opens centred on Revit and doesn't remember its size.
 
+**Super Align 0.1.0**
+
+- No default button, so Enter does nothing (every button acts on the selection; there's no single main action).
+- The pinned question is pyRevit's alert box, not a TaskDialog.
+
 **MatList 0.1.1**
 
 - A scan shows "Scanning…" but no progress bar, even on a very large model.
