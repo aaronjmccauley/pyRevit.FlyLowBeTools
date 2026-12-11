@@ -19,7 +19,6 @@ from Autodesk.Revit.UI import ExternalEvent, IExternalEventHandler
 from pyrevit import forms, script
 
 from flylow_superalign import APP_NAME, hints, layout, revit as R
-from flylow_ui.ask import ask
 
 APPDOMAIN_KEY = "FlyLowBeTools.SuperAlign.window"
 CONFIG_SECTION = "FlyLowBeTools.SuperAlign"
@@ -102,8 +101,7 @@ def run(uiapp, req):
     # prompt shows straight after the click.
     key = None
     key_info = None
-    if req["mode"] == "key" and (action == "align" or
-                                 req["gap_mode"] == "fixed"):
+    if action == "align" and req["mode"] == "key":
         key_info = _key_for(uidoc, doc, req, keys)
         if key_info is None:
             return Result(hints.PICK_CANCELLED)
@@ -114,53 +112,28 @@ def run(uiapp, req):
         if target is None:
             return Result(hints.PICK_CANCELLED)
 
-    gap = None
-    if action == "distribute" and req["gap_mode"] == "fixed":
-        typed = R.parse_length(doc, req.get("gap") or u"")
-        if typed is None:
-            raise R.Refused(hints.GAP_INVALID)
-        try:
-            scale = view.Scale          # sheets may have none
-        except Exception:
-            scale = 1
-        gap = layout.model_gap(typed, scale,
-                               R.annotations_only(items, view))
-
-    # Pinned elements: offer to unpin (the key object never moves, so its
-    # pin doesn't matter).
-    pinned = [e for e in items if e.Pinned and R.id_int(e.Id) != key]
-    unpin = []
-    if pinned:
-        if ask(hints.pinned_question(len(pinned)), hints.UNPIN,
-               hints.KEEP_PINNED, title=APP_NAME + u" - Pinned elements"):
-            unpin = pinned
-        else:
-            gone = set(R.id_int(e.Id) for e in pinned)
-            skipped.setdefault("pinned", []).extend(e.Id for e in pinned)
-            items = [e for e in items if R.id_int(e.Id) not in gone]
-
     boxes = R.measure(doc, view, items, right, up)
     for element in items:
         if R.id_int(element.Id) not in boxes:
             skipped.setdefault("extents", []).append(element.Id)
     _need(len(boxes), req)
 
+    # Pinned elements never move: the rest line up to them (Aaron,
+    # 2026-12-11), and they hold their place when distributing.
+    pinned = set(R.id_int(e.Id) for e in items if e.Pinned) & set(boxes)
     try:
         if action == "align":
             moves = layout.align_moves(boxes.values(), req["arg"],
-                                       target=target, key=key)
+                                       target=target, key=key, fixed=pinned)
         else:
             moves = layout.distribute_moves(boxes.values(), req["arg"],
-                                            gap=gap, key=key)
+                                            fixed=pinned)
     except layout.LayoutError as err:
         raise R.Refused(u"{0}".format(err))
 
     by_id = dict((R.id_int(e.Id), e) for e in items)
-    moving = set(m[0] for m in moves)
-    unpin = [e for e in unpin if R.id_int(e.Id) in moving]
     moved, failed, hosted = R.apply_moves(
-        doc, by_id, moves, right, up, unpin, hints.undo_name(action,
-                                                             req["arg"]))
+        doc, by_id, moves, right, up, hints.undo_name(action, req["arg"]))
     if failed:
         skipped.setdefault("failed", []).extend(
             R.ElementId(k) for k in failed)
@@ -168,7 +141,7 @@ def run(uiapp, req):
     counts = dict((reason, len(found)) for reason, found in skipped.items())
     skipped_ids = [R.id_int(i) for found in skipped.values() for i in found]
     status = hints.result(action, req["arg"], moved, counts, hosted,
-                          len(unpin))
+                          len(pinned - set([key])))
     return Result(status, skipped_ids, key_info)
 
 
@@ -229,7 +202,12 @@ def launch(uiapp):
         handler.request = req
         event.Raise()
 
-    window = SuperAlignWindow(_cfg(), _save_cfg, send)
+    try:
+        ext = uiapp.MainWindowExtents     # screen pixels
+        extents = (ext.Left, ext.Top, ext.Right, ext.Bottom)
+    except Exception:
+        extents = None
+    window = SuperAlignWindow(_cfg(), _save_cfg, send, extents)
     handler.window = window
 
     def on_closed(sender, args):

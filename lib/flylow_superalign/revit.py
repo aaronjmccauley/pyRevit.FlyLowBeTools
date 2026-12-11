@@ -18,17 +18,16 @@ How an element's extents are measured (docs/super-align.md):
   the view's axes. Revit's own boxes always follow the model's axes, so
   they come out loose for anything rotated; this doesn't.
 
-One click is one Revit undo step: unpinning and every move share one
-transaction, named after the button.
+One click is one Revit undo step: every move shares one transaction,
+named after the button. Pinned elements never move; the others line up
+to them (layout.pinned_target).
 """
-import clr
-
 from Autodesk.Revit.DB import (
-    CategoryType, CurveElement, ElementId,
-    ElementTransformUtils, FamilyInstance, Grid, IndependentTag, Level,
+    CategoryType, Curve, CurveElement, ElementId, ElementTransformUtils,
+    FamilyInstance, GeometryInstance, Grid, IndependentTag, Level, Line,
     LocationPoint, Mesh, Options, Point, PolyLine, ReferencePlane, Solid,
-    SpatialElementTag, SpecTypeId, TextNote, Transaction, TransactionGroup,
-    UnitFormatUtils, Viewport, ViewType, XYZ, Curve, GeometryInstance, Line,
+    SpatialElementTag, TextNote, Transaction, TransactionGroup, Viewport,
+    ViewType, XYZ,
 )
 from Autodesk.Revit.Exceptions import OperationCanceledException
 from Autodesk.Revit.UI.Selection import ISelectionFilter, ObjectType
@@ -250,25 +249,6 @@ def measure(doc, view, elements, right, up):
     return boxes
 
 
-def annotations_only(elements, view):
-    """True when a typed gap is paper size: everything is annotation, or
-    the view is a sheet."""
-    if view.ViewType == ViewType.DrawingSheet:
-        return True
-    return all(_is_annotation(e) for e in elements)
-
-
-def parse_length(doc, text):
-    """Feet from text typed in the project's length units, or None."""
-    value = clr.Reference[float]()
-    try:
-        ok = UnitFormatUtils.TryParse(doc.GetUnits(), SpecTypeId.Length,
-                                      text, value)
-    except Exception:
-        return None
-    return float(value.Value) if ok else None
-
-
 # ----- picking ----------------------------------------------------------------
 
 
@@ -373,9 +353,8 @@ def _hosted(element):
         return False
 
 
-def apply_moves(doc, by_id, moves, right, up, unpin, name):
-    """Move each element by (du, dv) in one transaction (one undo step),
-    after unpinning the elements in `unpin`.
+def apply_moves(doc, by_id, moves, right, up, name):
+    """Move each element by (du, dv) in one transaction (one undo step).
 
     Returns (moved, failed ids, hosted count). Hosted families only slide
     along their host, so one that ended up short of where it was sent is
@@ -385,8 +364,6 @@ def apply_moves(doc, by_id, moves, right, up, unpin, name):
     t = Transaction(doc, name)
     t.Start()
     try:
-        for element in unpin:
-            element.Pinned = False
         for key, du, dv in moves:
             element = by_id[key]
             vector = right.Multiply(du).Add(up.Multiply(dv))

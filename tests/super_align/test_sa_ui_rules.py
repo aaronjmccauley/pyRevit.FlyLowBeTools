@@ -106,16 +106,16 @@ def test_result_lines():
         u"Align top: moved 3 elements."
     assert hints.result("align", "top", 0, {}) == \
         u"Align top: everything was already in place."
-    text = hints.result("distribute", "x", 1, {"group": 1, "pinned": 2},
-                        hosted=1, unpinned=0)
-    assert text == (u"Distribute horizontally: moved 1 element. 1 hosted "
-                    u"element moved only along its host. Skipped 3: 1 in a "
-                    u"group, 2 pinned.")
-    assert u"Unpinned 2." in hints.result("align", "left", 4, {}, 0, 2)
+    text = hints.result("distribute", "x", 1, {"group": 1, "view": 2},
+                        hosted=1, pinned=2)
+    assert text == (u"Distribute horizontally: moved 1 element. 2 pinned "
+                    u"elements stayed put. 1 hosted element moved only "
+                    u"along its host. Skipped 3: 1 in a group, 2 not in "
+                    u"this view.")
 
 
-def test_pinned_question_names_outcome():
-    assert u"2 of the selected elements are pinned" in \
-        hints.pinned_question(2)
-    assert u"is pinned. Unpin it" in hints.pinned_question(1)
-    assert hints.UNPIN.startswith(u"Unpin")
+def test_window_is_small():
+    xaml = _read(os.path.join(LIB, "window.xaml"))
+    width = int(re.search(r'\bWidth="(\d+)"', xaml).group(1))
+    assert width <= 300
+    assert u"GapBox" not in xaml

@@ -1,10 +1,10 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Super Align"
-        Width="300" Height="470" MinWidth="270" MinHeight="420"
-        WindowStartupLocation="CenterOwner"
+        Width="270" Height="190" MinWidth="262" MinHeight="150"
+        WindowStartupLocation="Manual" WindowStyle="ToolWindow"
         ShowInTaskbar="False" ResizeMode="CanResizeWithGrip"
-        FontFamily="Segoe UI" FontSize="12"
+        FontFamily="Segoe UI" FontSize="11"
         Background="{DynamicResource Bg}"
         Foreground="{DynamicResource Fg}">
     <Window.Resources>
@@ -14,151 +14,102 @@
             <Setter Property="Height" Value="16"/>
             <Setter Property="Stroke" Value="{DynamicResource Fg}"/>
             <Setter Property="StrokeThickness" Value="1.3"/>
-            <Setter Property="Margin" Value="0,0,6,0"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
     </Window.Resources>
-    <Grid Margin="10,10,10,4">
+    <Grid Margin="6,6,6,2">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Align -->
-        <Border Grid.Row="0" Style="{DynamicResource Section}">
-            <StackPanel>
-                <TextBlock Text="Align" Style="{DynamicResource Heading}"/>
-                <UniformGrid Columns="3" Margin="0,6,0,0">
-                    <Button x:Name="AlignLeft" Margin="0,0,4,4" Padding="6,4" HorizontalContentAlignment="Left"
-                            ToolTip="Line up the left edges (L).">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Style="{StaticResource Glyph}" Data="M1,0 L1,16 M3,3 L13,3 L13,7 L3,7 Z M3,9 L9,9 L9,13 L3,13 Z"/>
-                            <TextBlock Text="Left"/>
-                        </StackPanel>
-                    </Button>
-                    <Button x:Name="AlignCenter" Margin="0,0,4,4" Padding="6,4" HorizontalContentAlignment="Left"
-                            ToolTip="Line up the centres, left to right (C).">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Style="{StaticResource Glyph}" Data="M8,0 L8,16 M3,3 L13,3 L13,7 L3,7 Z M5,9 L11,9 L11,13 L5,13 Z"/>
-                            <TextBlock Text="Center"/>
-                        </StackPanel>
-                    </Button>
-                    <Button x:Name="AlignRight" Margin="0,0,4,4" Padding="6,4" HorizontalContentAlignment="Left"
-                            ToolTip="Line up the right edges (R).">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Style="{StaticResource Glyph}" Data="M15,0 L15,16 M3,3 L13,3 L13,7 L3,7 Z M7,9 L13,9 L13,13 L7,13 Z"/>
-                            <TextBlock Text="Right"/>
-                        </StackPanel>
-                    </Button>
-                    <Button x:Name="AlignTop" Margin="0,0,4,4" Padding="6,4" HorizontalContentAlignment="Left"
-                            ToolTip="Line up the top edges (T).">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Style="{StaticResource Glyph}" Data="M0,1 L16,1 M3,3 L7,3 L7,13 L3,13 Z M9,3 L13,3 L13,9 L9,9 Z"/>
-                            <TextBlock Text="Top"/>
-                        </StackPanel>
-                    </Button>
-                    <Button x:Name="AlignMiddle" Margin="0,0,4,4" Padding="6,4" HorizontalContentAlignment="Left"
-                            ToolTip="Line up the middles, top to bottom (M).">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Style="{StaticResource Glyph}" Data="M0,8 L16,8 M3,3 L7,3 L7,13 L3,13 Z M9,5 L13,5 L13,11 L9,11 Z"/>
-                            <TextBlock Text="Middle"/>
-                        </StackPanel>
-                    </Button>
-                    <Button x:Name="AlignBottom" Margin="0,0,4,4" Padding="6,4" HorizontalContentAlignment="Left"
-                            ToolTip="Line up the bottom edges (B).">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Style="{StaticResource Glyph}" Data="M0,15 L16,15 M3,3 L7,3 L7,13 L3,13 Z M9,7 L13,7 L13,13 L9,13 Z"/>
-                            <TextBlock Text="Bottom"/>
-                        </StackPanel>
-                    </Button>
-                </UniformGrid>
-                <TextBlock Text="Align to" Style="{DynamicResource Label}" Margin="0,6,0,4"/>
-                <StackPanel Orientation="Horizontal">
-                    <RadioButton x:Name="ModeSelection" GroupName="AlignTo" Style="{DynamicResource Segment}" Content="Selection"
-                                 ToolTip="Line up with the outermost edge of everything selected (or its centre for Center and Middle)."/>
-                    <RadioButton x:Name="ModeKey" GroupName="AlignTo" Style="{DynamicResource Segment}" Content="Key object"
-                                 ToolTip="Line up with one element you pick from the selection. It stays put. Also the fixed point for a fixed gap."/>
-                    <RadioButton x:Name="ModeLine" GroupName="AlignTo" Style="{DynamicResource Segment}" Content="Line"
-                                 ToolTip="After each Align click, pick a line, grid, level or reference plane to line up with."/>
-                </StackPanel>
-                <Grid x:Name="KeyRow" Margin="0,6,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="KeyText" Grid.Column="0" Style="{DynamicResource Muted}" FontSize="11"
-                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                    <Button x:Name="PickKeyButton" Grid.Column="1" Content="Pick key object" Margin="6,0,0,0"
-                            ToolTip="Pick the key object in the view from the selected elements."/>
-                </Grid>
-            </StackPanel>
-        </Border>
+        <!-- Align (six) and distribute (two), one row -->
+        <StackPanel Grid.Row="0" Orientation="Horizontal">
+            <Button x:Name="AlignLeft" Width="26" Height="26" Padding="0" Margin="0,0,2,0" ToolTip="Align left (L)">
+                <Path Style="{StaticResource Glyph}" Data="M1,0 L1,16 M3,3 L13,3 L13,7 L3,7 Z M3,9 L9,9 L9,13 L3,13 Z"/>
+            </Button>
+            <Button x:Name="AlignCenter" Width="26" Height="26" Padding="0" Margin="0,0,2,0" ToolTip="Align center, left to right (C)">
+                <Path Style="{StaticResource Glyph}" Data="M8,0 L8,16 M3,3 L13,3 L13,7 L3,7 Z M5,9 L11,9 L11,13 L5,13 Z"/>
+            </Button>
+            <Button x:Name="AlignRight" Width="26" Height="26" Padding="0" Margin="0,0,2,0" ToolTip="Align right (R)">
+                <Path Style="{StaticResource Glyph}" Data="M15,0 L15,16 M3,3 L13,3 L13,7 L3,7 Z M7,9 L13,9 L13,13 L7,13 Z"/>
+            </Button>
+            <Button x:Name="AlignTop" Width="26" Height="26" Padding="0" Margin="0,0,2,0" ToolTip="Align top (T)">
+                <Path Style="{StaticResource Glyph}" Data="M0,1 L16,1 M3,3 L7,3 L7,13 L3,13 Z M9,3 L13,3 L13,9 L9,9 Z"/>
+            </Button>
+            <Button x:Name="AlignMiddle" Width="26" Height="26" Padding="0" Margin="0,0,2,0" ToolTip="Align middle, top to bottom (M)">
+                <Path Style="{StaticResource Glyph}" Data="M0,8 L16,8 M3,3 L7,3 L7,13 L3,13 Z M9,5 L13,5 L13,11 L9,11 Z"/>
+            </Button>
+            <Button x:Name="AlignBottom" Width="26" Height="26" Padding="0" Margin="0,0,8,0" ToolTip="Align bottom (B)">
+                <Path Style="{StaticResource Glyph}" Data="M0,15 L16,15 M3,3 L7,3 L7,13 L3,13 Z M9,7 L13,7 L13,13 L9,13 Z"/>
+            </Button>
+            <Button x:Name="DistributeX" Width="26" Height="26" Padding="0" Margin="0,0,2,0"
+                    ToolTip="Distribute horizontally: equal gaps, left to right (H). The outer two and any pinned element stay put.">
+                <Path Style="{StaticResource Glyph}" Data="M1,3 L4,3 L4,13 L1,13 Z M7,5 L9,5 L9,11 L7,11 Z M12,3 L15,3 L15,13 L12,13 Z"/>
+            </Button>
+            <Button x:Name="DistributeY" Width="26" Height="26" Padding="0"
+                    ToolTip="Distribute vertically: equal gaps, top to bottom (V). The outer two and any pinned element stay put.">
+                <Path Style="{StaticResource Glyph}" Data="M3,1 L13,1 L13,4 L3,4 Z M5,7 L11,7 L11,9 L5,9 Z M3,12 L13,12 L13,15 L3,15 Z"/>
+            </Button>
+        </StackPanel>
 
-        <!-- Distribute -->
-        <Border Grid.Row="1" Style="{DynamicResource Section}" Margin="0,8,0,0">
-            <StackPanel>
-                <TextBlock Text="Distribute" Style="{DynamicResource Heading}"/>
-                <UniformGrid Columns="2" Margin="0,6,0,0">
-                    <Button x:Name="DistributeX" Margin="0,0,4,4" Padding="6,4" HorizontalContentAlignment="Left"
-                            ToolTip="Space the selection left to right (H).">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Style="{StaticResource Glyph}" Data="M1,3 L4,3 L4,13 L1,13 Z M7,5 L9,5 L9,11 L7,11 Z M12,3 L15,3 L15,13 L12,13 Z"/>
-                            <TextBlock Text="Horizontally"/>
-                        </StackPanel>
-                    </Button>
-                    <Button x:Name="DistributeY" Margin="0,0,4,4" Padding="6,4" HorizontalContentAlignment="Left"
-                            ToolTip="Space the selection top to bottom (V).">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Style="{StaticResource Glyph}" Data="M3,1 L13,1 L13,4 L3,4 Z M5,7 L11,7 L11,9 L5,9 Z M3,12 L13,12 L13,15 L3,15 Z"/>
-                            <TextBlock Text="Vertically"/>
-                        </StackPanel>
-                    </Button>
-                </UniformGrid>
-                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                    <RadioButton x:Name="GapEqual" GroupName="Gap" Style="{DynamicResource Segment}" Content="Equal gaps"
-                                 ToolTip="The two outer elements stay put; the ones between are spaced so every gap is the same. Needs three or more."/>
-                    <RadioButton x:Name="GapFixed" GroupName="Gap" Style="{DynamicResource Segment}" Content="Fixed gap"
-                                 ToolTip="Space edges by the gap typed here, from the first element (leftmost or topmost), or from the key object."/>
-                </StackPanel>
-                <Grid Margin="0,6,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="Gap" Style="{DynamicResource Label}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                    <TextBox x:Name="GapBox" Grid.Column="1" VerticalContentAlignment="Center"
-                             ToolTip="Typed in the project's length units, for example 1/8&quot; or 3 mm. Tags, text and other annotations use paper size; everything else uses model size."/>
-                </Grid>
-                <TextBlock x:Name="GapNote" Style="{DynamicResource Muted}" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap"
-                           Text="Annotations: paper size. Anything else: model size."/>
-            </StackPanel>
-        </Border>
+        <!-- Align to -->
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,6,0,0">
+            <TextBlock Text="To" Style="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+            <RadioButton x:Name="ModeSelection" GroupName="AlignTo" Style="{DynamicResource Segment}" Padding="7,2" Content="Selection"
+                         ToolTip="Line up with the outermost edge of the selection (its centre for Center and Middle). If something selected is pinned, everything lines up with the pinned element instead."/>
+            <RadioButton x:Name="ModeKey" GroupName="AlignTo" Style="{DynamicResource Segment}" Padding="7,2" Content="Key"
+                         ToolTip="Line up with a key object you pick from the selection. It stays put."/>
+            <RadioButton x:Name="ModeLine" GroupName="AlignTo" Style="{DynamicResource Segment}" Padding="7,2" Content="Line"
+                         ToolTip="After each align click, pick a line, grid, level or reference plane to line up with."/>
+        </StackPanel>
+
+        <!-- Key object (Key mode only) -->
+        <Grid x:Name="KeyRow" Grid.Row="2" Margin="0,4,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="KeyText" Grid.Column="0" Style="{DynamicResource Muted}"
+                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            <Button x:Name="PickKeyButton" Grid.Column="1" Content="Pick key" Padding="6,1" Margin="4,0,0,0"
+                    ToolTip="Pick the key object in the view from the selected elements."/>
+        </Grid>
 
         <!-- Status after each click -->
-        <StackPanel Grid.Row="2" Margin="0,8,0,0">
-            <TextBlock x:Name="StatusText" TextWrapping="Wrap" Style="{DynamicResource Muted}" FontSize="11"/>
-            <Button x:Name="SelectSkippedButton" Content="Select skipped" HorizontalAlignment="Left" Margin="0,6,0,0"
+        <Grid Grid.Row="3" Margin="0,4,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="StatusText" Grid.Column="0" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                       Style="{DynamicResource Muted}"/>
+            <Button x:Name="SelectSkippedButton" Grid.Column="1" Content="Select skipped" Padding="6,1"
+                    Margin="4,0,0,0" VerticalAlignment="Top"
                     ToolTip="Select, in Revit, the elements the last click left where they were."/>
-        </StackPanel>
+        </Grid>
 
-        <!-- Hint (bottom-left) with the "?" list -->
-        <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="0,6,0,0">
-            <TextBlock x:Name="HintText" VerticalAlignment="Center" FontSize="10"
-                       Foreground="{DynamicResource FgMuted}" IsHitTestVisible="False"/>
-            <TextBlock x:Name="HelpMark" Text="?" Margin="8,0,0,0" FontSize="10" FontWeight="Bold"
-                       VerticalAlignment="Center" Cursor="Help"
-                       Foreground="{DynamicResource FgMuted}"/>
-        </StackPanel>
-
-        <TextBlock Grid.Row="5" Text="Fly Low, Be Cool"
-                   Foreground="{DynamicResource Tagline}"
-                   FontSize="10"
-                   HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                   Margin="0,2,14,0"
-                   IsHitTestVisible="False"/>
+        <!-- Hint with the "?" list (left), tagline (right) -->
+        <Grid Grid.Row="4" Margin="0,2,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal">
+                <TextBlock x:Name="HintText" VerticalAlignment="Center" FontSize="9"
+                           Foreground="{DynamicResource FgMuted}" IsHitTestVisible="False"/>
+                <TextBlock x:Name="HelpMark" Text="?" Margin="6,0,0,0" FontSize="10" FontWeight="Bold"
+                           VerticalAlignment="Center" Cursor="Help"
+                           Foreground="{DynamicResource FgMuted}"/>
+            </StackPanel>
+            <TextBlock Grid.Column="1" Text="Fly Low, Be Cool"
+                       Foreground="{DynamicResource Tagline}"
+                       FontSize="9"
+                       HorizontalAlignment="Right" VerticalAlignment="Center"
+                       Margin="0,0,12,0"
+                       IsHitTestVisible="False"/>
+        </Grid>
     </Grid>
 </Window>

@@ -16,10 +16,10 @@ SHORTCUTS = (
     (u"T / M / B", u"align Top, Middle, Bottom"),
     (u"H / V", u"distribute horizontally, vertically"),
     (u"Esc", u"close the palette"),
-    (u"Ctrl+Z in Revit", u"undo the last align (one step each)"),
+    (u"Ctrl+Z in Revit", u"undo the last click (one step each)"),
 )
 
-HINT = u"L C R  ·  T M B align  ·  H V distribute  ·  Esc close"
+HINT = u"LCR TMB align · HV distribute · Esc"
 
 
 def shortcuts_text():
@@ -45,7 +45,6 @@ def undo_name(action, arg):
 # Why an element was left where it was. Order = order in the status line.
 SKIP_REASONS = (
     ("group", u"in a group"),
-    ("pinned", u"pinned"),
     ("view", u"not in this view"),
     ("extents", u"no extents in this view"),
     ("failed", u"Revit wouldn't move"),
@@ -57,7 +56,7 @@ HOSTED_NOTE = u"moved only along its host"
 
 
 def skipped_text(skipped):
-    """"1 in a group, 2 pinned" from {reason: count}."""
+    """"1 in a group, 2 not in this view" from {reason: count}."""
     parts = []
     for reason, text in SKIP_REASONS:
         count = skipped.get(reason, 0)
@@ -66,15 +65,17 @@ def skipped_text(skipped):
     return u", ".join(parts)
 
 
-def result(action, arg, moved, skipped, hosted=0, unpinned=0):
-    """Status line after a run."""
+def result(action, arg, moved, skipped, hosted=0, pinned=0):
+    """Status line after a run. pinned: pinned elements that stayed put
+    (the rest lined up to them)."""
     name = action_name(action, arg)
     if moved:
         text = u"{0}: moved {1}.".format(name, plural(moved, u"element"))
     else:
         text = u"{0}: everything was already in place.".format(name)
-    if unpinned:
-        text += u" Unpinned {0}.".format(unpinned)
+    if pinned:
+        text += u" {0} stayed put.".format(
+            plural(pinned, u"pinned element"))
     if hosted:
         text += u" {0} {1}.".format(
             plural(hosted, u"hosted element"),
@@ -84,16 +85,6 @@ def result(action, arg, moved, skipped, hosted=0, unpinned=0):
         text += u" Skipped {0}: {1}.".format(count, skipped_text(skipped))
     return text
 
-
-def pinned_question(count):
-    return (u"{0} of the selected elements {1} pinned. Unpin {2} and move "
-            u"{2} too? Revit's Ctrl+Z puts the pins back."
-            .format(count, u"is" if count == 1 else u"are",
-                    u"it" if count == 1 else u"them"))
-
-
-UNPIN = u"Unpin and move"
-KEEP_PINNED = u"Leave pinned"
 
 START = (u"Select elements in a plan, section, elevation, drafting view "
          u"or sheet, then click a button.")
@@ -112,8 +103,6 @@ PICK_LINE = u"Pick a line, grid, level or reference plane to line up with. " \
             u"Esc cancels."
 PICK_CANCELLED = u"Pick cancelled. Nothing moved."
 KEY_NONE = u"No key object yet. Click Key object, then pick one."
-GAP_INVALID = (u"The gap isn't a length Revit can read. Type it like "
-               u"the project's units, for example 1/8\" or 3 mm.")
 READ_ONLY = (u"This model can't be changed right now (read-only, or "
              u"another edit is open). Finish it, then try again.")
 PROBLEM = (u"Unable to finish. Nothing moved. The pyRevit log has the "
@@ -126,9 +115,3 @@ def key_text(name):
         return KEY_NONE
     return u"Key object: {0}".format(name)
 
-
-def gap_note(paper):
-    """What the typed gap is measured in, for this selection."""
-    if paper:
-        return u"Paper size: the selection is all annotation."
-    return u"Model size, in the project's units."

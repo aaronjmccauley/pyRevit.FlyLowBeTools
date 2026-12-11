@@ -7,17 +7,18 @@ moving; this module only works out how far each box moves, so it can be
 tested without Revit.
 
 Rules (Illustrator-style, see docs/super-align.md):
-- Align to the selection: Left goes to the leftmost left edge, Right to the
-  rightmost right edge, Top to the highest top, Bottom to the lowest
-  bottom, Center and Middle to the centre of the whole selection's box.
+- Pinned boxes ("fixed") never move.
+- Align to the selection: with nothing pinned, Left goes to the leftmost
+  left edge, Right to the rightmost right edge, Top to the highest top,
+  Bottom to the lowest bottom, Center and Middle to the centre of the
+  whole selection's box. With something pinned, everything lines up with
+  the pinned item instead (pinned_target says which, when there are
+  several).
 - Align to a key object: everything lines up with the key's edge; the key
   stays put.
 - Align to a line: everything lines up with a given coordinate.
-- Distribute with equal gaps: the two outer boxes stay put and the ones
-  between are spaced so every gap is the same.
-- Distribute with a fixed gap: the first box (leftmost, or topmost) stays
-  put, or the key object when there is one, and the rest are laid out
-  from it with that gap between edges.
+- Distribute: the two outer boxes and any pinned box stay put; the boxes
+  between each pair of those are spaced so the gaps in that run are equal.
 """
 
 EDGES = ("left", "center", "right", "top", "middle", "bottom")
@@ -99,34 +100,62 @@ def selection_target(boxes, edge):
     return edge_value(union(boxes), edge)
 
 
+def pinned_target(pinned, everything, edge):
+    """The coordinate to line up with when `pinned` boxes can't move.
+
+    Several pinned (Aaron, 2026-12-11): the first one the others reach
+    moving that way, so Align left uses the pinned item furthest right.
+    Center and Middle use the pinned item nearest the selection's centre.
+    """
+    pinned = list(pinned)
+    if edge in ("center", "middle"):
+        mid = selection_target(everything, edge)
+        best = min(pinned, key=lambda b: (abs(edge_value(b, edge) - mid),
+                                          str(b.key)))
+        return edge_value(best, edge)
+    values = [edge_value(b, edge) for b in pinned]
+    # Moving left or down, the first pin reached has the largest value.
+    if edge in ("left", "bottom"):
+        return max(values)
+    return min(values)
+
+
 def _move(box, axis, delta):
     if axis == "x":
         return (box.key, delta, 0.0)
     return (box.key, 0.0, delta)
 
 
-def align_moves(boxes, edge, target=None, key=None):
+def align_moves(boxes, edge, target=None, key=None, fixed=()):
     """[(key, du, dv)] that line every box up on `edge`.
 
     target: a coordinate to line up with (a picked line). key: the key
     object's key; everything lines up with that box's edge and it stays
-    put. Neither: the selection's own extreme (or centre). Boxes already
-    in place are left out.
+    put. fixed: keys of pinned boxes, which never move; with neither
+    target nor key they set the line (pinned_target). Otherwise the
+    selection's own extreme (or centre). Boxes already in place are left
+    out.
     """
     boxes = list(boxes)
+    fixed = set(fixed)
     axis = axis_of(edge)
     if key is not None:
         keyed = [b for b in boxes if b.key == key]
         if not keyed:
             raise LayoutError(u"The key object isn't in the selection.")
         target = edge_value(keyed[0], edge)
+        fixed.add(key)
     elif target is None:
         if not boxes:
             return []
-        target = selection_target(boxes, edge)
+        pinned = [b for b in boxes if b.key in fixed]
+        if pinned:
+            target = pinned_target(pinned, boxes, edge)
+        else:
+            target = selection_target(boxes, edge)
     moves = []
     for box in boxes:
-        if key is not None and box.key == key:
+        if box.key in fixed:
             continue
         delta = target - edge_value(box, edge)
         if abs(delta) > TOLERANCE:
@@ -158,69 +187,37 @@ def _place(box, axis, near):
     return near - box.top
 
 
-def distribute_moves(boxes, axis, gap=None, key=None):
-    """[(key, du, dv)] that space the boxes along `axis` ('x' or 'y').
+def distribute_moves(boxes, axis, fixed=()):
+    """[(key, du, dv)] that space the boxes along `axis` ('x' or 'y'),
+    left to right or top to bottom, with equal gaps (needs 3 or more).
 
-    gap None: equal gaps, the outer two boxes stay put (needs 3 or more).
-    gap a number (feet, already scaled for paper size): that gap between
-    edges, laid out from the key object or else the first box (needs 2 or
-    more). A negative gap overlaps the boxes, as Illustrator allows.
+    The outer two boxes and every box in `fixed` (pinned) stay put; the
+    boxes between each pair of those are spaced so the gaps in that run
+    are equal.
     """
     if axis not in AXES:
         raise ValueError("unknown axis: %r" % (axis,))
-    boxes = list(boxes)
+    order = _ordered(list(boxes), axis)
+    if len(order) < 3:
+        raise LayoutError(u"Select three or more elements to space them.")
+    fixed = set(fixed)
     sign = 1.0 if axis == "x" else -1.0    # top to bottom runs down
-    order = _ordered(boxes, axis)
-    targets = {}
-    if gap is None:
-        if len(order) < 3:
-            raise LayoutError(u"Select three or more elements to space "
-                              u"them equally.")
-        first, last = order[0], order[-1]
-        far = last.right if axis == "x" else last.bottom
-        span = abs(far - _near(first, axis))
-        sizes = sum(_size(b, axis) for b in order)
-        step = (span - sizes) / float(len(order) - 1)
-        near = _near(first, axis)
-        for box in order:
-            targets[box.key] = near
-            near += sign * (_size(box, axis) + step)
-    else:
-        if len(order) < 2:
-            raise LayoutError(u"Select two or more elements to space "
-                              u"them.")
-        gap = float(gap)
-        if key is not None:
-            index = [i for i, b in enumerate(order) if b.key == key]
-            if not index:
-                raise LayoutError(u"The key object isn't in the selection.")
-            index = index[0]
-        else:
-            index = 0
-        anchor = order[index]
-        targets[anchor.key] = _near(anchor, axis)
-        near = _near(anchor, axis) + sign * (_size(anchor, axis) + gap)
-        for box in order[index + 1:]:
-            targets[box.key] = near
-            near += sign * (_size(box, axis) + gap)
-        far = _near(anchor, axis)            # the anchor's near edge
-        for box in reversed(order[:index]):
-            near = far - sign * (gap + _size(box, axis))
-            targets[box.key] = near
-            far = near
+    anchors = [i for i, b in enumerate(order)
+               if i in (0, len(order) - 1) or b.key in fixed]
     moves = []
-    for box in order:
-        delta = _place(box, axis, targets[box.key])
-        if abs(delta) > TOLERANCE:
-            moves.append(_move(box, axis, delta))
+    for start, end in zip(anchors, anchors[1:]):
+        if end - start < 2:
+            continue
+        first, last = order[start], order[end]
+        far = last.right if axis == "x" else last.bottom
+        run = order[start:end + 1]
+        span = abs(far - _near(first, axis))
+        sizes = sum(_size(b, axis) for b in run)
+        step = (span - sizes) / float(len(run) - 1)
+        near = _near(first, axis) + sign * (_size(first, axis) + step)
+        for box in order[start + 1:end]:
+            delta = _place(box, axis, near)
+            if abs(delta) > TOLERANCE:
+                moves.append(_move(box, axis, delta))
+            near += sign * (_size(box, axis) + step)
     return moves
-
-
-def model_gap(typed, view_scale, paper):
-    """The gap in model feet. Tags, text and other annotations are sized
-    on paper, so a typed paper gap is multiplied by the view's scale
-    (1 on a sheet)."""
-    typed = float(typed)
-    if paper:
-        return typed * max(int(view_scale or 1), 1)
-    return typed
