@@ -1,0 +1,8 @@
+title: Free End Join
+tooltip: >-
+  Flip Allow Join / Disallow Join on the free ends of walls (ends not
+  joined to another wall). With walls selected: if any free end still
+  allows join, disallows them all, otherwise allows them all. With
+  nothing selected: click walls one at a time, like Trim, until Esc.
+  Walls in groups are skipped. Each change is one Revit undo step. v0.1
+author: Aaron McCauley

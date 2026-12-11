@@ -130,6 +130,10 @@ The UX checklist (docs/ux-standards.md) applies to every tool. What an existing 
 
 - Shift+click (reload without updating) has no button of its own; pyRevit's own Reload does the same thing.
 
+**Free End Join 0.1.0**
+
+- In the click loop, the result of each click shows only in the status bar prompt (the API can't write Revit's status bar otherwise).
+
 **Tab Layouts 0.1.1**
 
 - The Load window is resizable but opens centred each time instead of where it was last closed.
