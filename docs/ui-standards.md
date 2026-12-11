@@ -107,4 +107,4 @@ The UX checklist (docs/ux-standards.md) applies to every tool. What an existing 
 - The Save workspace and Make Revit schedule name prompts are pyRevit's own dialog (OK button, no default focus control of ours).
 - Builder's Category and Workspace lists keep their own search box; Not shown's search filters only that group.
 - Long reads show "Loading..." but no progress bar past 10 seconds.
-
+- 3.6.1: the pane's ▲ ▼ column arrows show only on the row under the mouse (or with keyboard focus), Aaron's choice to keep the list clean. Moving a column still never needs the hover: drag the field or its header, or Alt+Up / Alt+Down.

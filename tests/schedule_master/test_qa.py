@@ -343,3 +343,12 @@ def test_view_options_copy_keeps_the_order():
     clone = options.copy()
     clone.order.append(u"c")
     assert options.order == [u"a", u"b"]
+
+
+def test_move_to_drops_before_or_after_the_target():
+    keys = [u"a", u"b", u"c", u"d"]
+    assert qa.move_to(keys, u"d", u"b") == [u"a", u"d", u"b", u"c"]
+    assert qa.move_to(keys, u"a", u"c", after=True) == [u"b", u"c", u"a",
+                                                        u"d"]
+    assert qa.move_to(keys, u"b", u"b") == keys
+    assert qa.move_to(keys, u"x", u"b") == keys
