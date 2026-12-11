@@ -102,7 +102,7 @@ Buttons say exactly what they do, and the keyboard is a shortcut, never the only
 
 ## Known gaps
 
-Existing tools have not been audited against this page yet. Bring each in line when it is next touched, and list what's left here.
+Tools are brought in line when they're next touched. What each still misses is listed under [UX checklist gaps](ui-standards.md#ux-checklist-gaps) in ui-standards.md.
 
 ## Sources
 

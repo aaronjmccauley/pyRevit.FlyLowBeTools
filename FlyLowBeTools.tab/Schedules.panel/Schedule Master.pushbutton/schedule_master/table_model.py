@@ -265,6 +265,7 @@ class TableModel(object):
         # the pane, and saved parameters this model doesn't have.
         self.builder = None
         self.rules = []
+        self.sorts = []            # [{"index", "label", "desc", "missing"}]
         self.missing = []
         self.category_count = None
         self.itemized = True

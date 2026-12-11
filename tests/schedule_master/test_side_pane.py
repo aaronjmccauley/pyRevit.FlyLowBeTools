@@ -26,22 +26,37 @@ def _sections():
             if el.get("Style") == "{DynamicResource PaneSectionBox}"]
 
 
-def test_four_sections_each_with_its_own_edge():
+def test_sections_each_with_an_edge():
+    # Sort (Builder, 3.6.0) shares the Filters edge: both only arrange the
+    # rows, and no new hue is added (every colour already means something).
     edges = [el.get("BorderBrush") for el in _sections()]
     assert edges == ["{DynamicResource EdgeSchedule}",
                      "{DynamicResource EdgeHidden}",
                      "{DynamicResource EdgeFilters}",
+                     "{DynamicResource EdgeFilters}",
                      "{DynamicResource EdgeOther}"]
+
+
+def test_every_section_heading_folds():
+    root = ET.fromstring(_read(XAML))
+    headers = [el for el in root.iter()
+               if el.get("Style") == "{DynamicResource PaneHeader}"]
+    assert len(headers) == 5
+    for header in headers:
+        assert header.get("MouseLeftButtonUp") == "on_section_click"
+        assert header.get("Tag") in ("schedule", "hidden", "filters",
+                                     "sort", "other")
 
 
 def test_names_the_code_uses_exist():
     names = set(el.get(X + "Name") for el in ET.fromstring(
         _read(XAML)).iter() if el.get(X + "Name"))
-    used = set(re.findall(r"self\.((?:Sched|Hidden|Filter|Param|Other)"
-                          r"[A-Za-z]*)\b", _read(CODE)))
+    used = set(re.findall(r"self\.([A-Z][A-Za-z]*)\b", _read(CODE)))
     # Method calls (self.fill_params) are lower case, so the pattern only
-    # catches element names.
-    missing = sorted(used - names)
+    # catches element names, plus the Window's own members.
+    window = {"Closed", "Closing", "Cursor", "Dispatcher", "FindResource",
+              "Height", "PreviewKeyDown", "Width"}
+    missing = sorted(used - names - window)
     assert missing == [], missing
 
 
@@ -52,7 +67,7 @@ def test_no_hex_colours_in_the_window():
 def test_pane_styles_defined():
     text = _read(STYLES)
     for key in ("PaneSectionBox", "PaneHeader", "PaneHeading", "PaneCount",
-                "PaneDivider", "PaneItems"):
+                "PaneDivider", "PaneItems", "PaneChevron"):
         assert 'x:Key="{0}"'.format(key) in text, key
 
 

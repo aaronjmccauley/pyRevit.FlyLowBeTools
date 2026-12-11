@@ -71,13 +71,19 @@
             <Grid Grid.Column="2" Margin="6,0,0,0">
                 <TextBox x:Name="FilterBox" TextChanged="on_filter_changed"
                          ToolTip="Show only rows containing this text. Never changes the model."/>
-                <TextBlock x:Name="FilterHint" Text="Filter rows" Margin="8,0,0,0"
+                <TextBlock x:Name="FilterHint" Text="Search rows (hides the others)" Margin="8,0,0,0"
                            VerticalAlignment="Center" IsHitTestVisible="False"
                            Style="{DynamicResource Muted}"/>
             </Grid>
             <CheckBox x:Name="ItemizeBox" Grid.Column="3" Content="Itemize every instance"
                       Margin="12,0,0,0" Checked="on_itemize_changed" Unchecked="on_itemize_changed"
                       ToolTip="On: one row per element. Off: elements with the same sort/group values share a row, as in Revit; editing a shared row changes every element in it. Display only: the schedule itself isn't changed."/>
+            <StackPanel Grid.Column="4" Orientation="Horizontal" Margin="12,0,0,0">
+                <Button x:Name="ShowButton" Content="Show in Revit" Click="on_show_in_revit"
+                        ToolTip="Select the elements of the selected rows in Revit and zoom to them (same as double-clicking a row header)."/>
+                <Button x:Name="DeleteRowsButton" Content="Delete rows" Click="on_delete_rows"
+                        ToolTip="Mark the selected rows' elements for deletion (Del). Nothing is deleted until Save &amp; Update; press again to restore them."/>
+            </StackPanel>
             <TextBlock x:Name="PendingText" Grid.Column="5" VerticalAlignment="Center"
                        Margin="0,0,12,0" Style="{DynamicResource Muted}" Text="No edits"/>
             <Button x:Name="SaveButton" Grid.Column="6" Content="Save &amp; Update"
@@ -118,6 +124,8 @@
             <TextBlock x:Name="StatusDoc" DockPanel.Dock="Left" Style="{DynamicResource Muted}"/>
             <TextBlock x:Name="StatusRows" DockPanel.Dock="Left" Margin="16,0,0,0"
                        Style="{DynamicResource Muted}"/>
+            <TextBlock x:Name="StatusSelection" DockPanel.Dock="Left" Margin="16,0,0,0"
+                       Style="{DynamicResource Muted}"/>
             <TextBlock x:Name="StatusTime" DockPanel.Dock="Left" Margin="16,0,0,0"
                        Style="{DynamicResource Muted}"/>
             <TextBlock x:Name="StatusMessage" Margin="16,0,0,0" TextTrimming="CharacterEllipsis"
@@ -148,6 +156,7 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
@@ -155,9 +164,11 @@
                     <Border Grid.Row="0" Style="{DynamicResource PaneSectionBox}"
                             BorderBrush="{DynamicResource EdgeSchedule}">
                         <StackPanel>
-                            <DockPanel x:Name="SchedHeader" Style="{DynamicResource PaneHeader}"
+                            <DockPanel x:Name="SchedHeader" Style="{DynamicResource PaneHeader}" Tag="schedule"
+                                       MouseLeftButtonUp="on_section_click"
                                        ToolTip="The schedule's visible fields. Untick to hide a column here; the schedule keeps it.">
                                 <TextBlock x:Name="SchedCount" Style="{DynamicResource PaneCount}"/>
+                                <TextBlock x:Name="SchedChevron" Text="&#x25BE;" Style="{DynamicResource PaneChevron}"/>
                                 <TextBlock x:Name="SchedHeading" Text="IN SCHEDULE" Style="{DynamicResource PaneHeading}"/>
                             </DockPanel>
                             <StackPanel x:Name="SchedBody">
@@ -175,16 +186,20 @@
                     <Border x:Name="HiddenSection" Grid.Row="1" Style="{DynamicResource PaneSectionBox}"
                             BorderBrush="{DynamicResource EdgeHidden}">
                         <StackPanel>
-                            <DockPanel Style="{DynamicResource PaneHeader}"
+                            <DockPanel x:Name="HiddenHeader" Style="{DynamicResource PaneHeader}" Tag="hidden"
+                                       MouseLeftButtonUp="on_section_click"
                                        ToolTip="Fields the Revit schedule has but hides, often the ones it filters on. Tick one to show it here; the schedule keeps it hidden.">
                                 <TextBlock x:Name="HiddenCount" Style="{DynamicResource PaneCount}"/>
+                                <TextBlock x:Name="HiddenChevron" Text="&#x25BE;" Style="{DynamicResource PaneChevron}"/>
                                 <TextBlock Text="HIDDEN IN SCHEDULE" Style="{DynamicResource PaneHeading}"/>
                             </DockPanel>
-                            <Border Style="{DynamicResource PaneDivider}"/>
-                            <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto"
-                                          HorizontalScrollBarVisibility="Disabled">
-                                <StackPanel x:Name="HiddenStack" Style="{DynamicResource PaneItems}"/>
-                            </ScrollViewer>
+                            <StackPanel x:Name="HiddenBody">
+                                <Border Style="{DynamicResource PaneDivider}"/>
+                                <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled">
+                                    <StackPanel x:Name="HiddenStack" Style="{DynamicResource PaneItems}"/>
+                                </ScrollViewer>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 
@@ -192,9 +207,11 @@
                     <Border Grid.Row="2" Style="{DynamicResource PaneSectionBox}"
                             BorderBrush="{DynamicResource EdgeFilters}">
                         <StackPanel>
-                            <DockPanel x:Name="FilterHeader" Style="{DynamicResource PaneHeader}"
+                            <DockPanel x:Name="FilterHeader" Style="{DynamicResource PaneHeader}" Tag="filters"
+                                       MouseLeftButtonUp="on_section_click"
                                        ToolTip="The schedule's own filters. Untick one to see the elements it leaves out. The Revit schedule keeps its filters.">
                                 <TextBlock x:Name="FilterCount" Style="{DynamicResource PaneCount}"/>
+                                <TextBlock x:Name="FilterChevron" Text="&#x25BE;" Style="{DynamicResource PaneChevron}"/>
                                 <TextBlock Text="FILTERS" Style="{DynamicResource PaneHeading}"/>
                             </DockPanel>
                             <StackPanel x:Name="FilterBody">
@@ -207,6 +224,7 @@
                             <!-- Builder: add one of the tool's own filters.
                                  They only change which rows show here. -->
                             <StackPanel x:Name="RuleEditor" Visibility="Collapsed" Margin="6,6,0,0">
+                                <TextBlock Text="Add a filter" Style="{DynamicResource Muted}" Margin="0,0,0,4"/>
                                 <ComboBox x:Name="RuleField" Style="{DynamicResource PaneCombo}" IsEditable="True" IsTextSearchEnabled="True"
                                           Margin="0,0,0,4" ToolTip="Parameter to filter on"/>
                                 <ComboBox x:Name="RuleOp" Style="{DynamicResource PaneCombo}" Margin="0,0,0,4" SelectionChanged="on_rule_op_changed"
@@ -227,10 +245,40 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- Sort (Builder only): like Revit's Sorting/Grouping
+                         tab. Sort by the first, then the next. Saved with
+                         the workspace; Make Revit schedule copies it. -->
+                    <Border x:Name="SortSection" Grid.Row="3" Style="{DynamicResource PaneSectionBox}"
+                            BorderBrush="{DynamicResource EdgeFilters}" Visibility="Collapsed">
+                        <StackPanel>
+                            <DockPanel x:Name="SortHeader" Style="{DynamicResource PaneHeader}" Tag="sort"
+                                       MouseLeftButtonUp="on_section_click"
+                                       ToolTip="Sort order, as on Revit's Sorting/Grouping tab: rows sort by the first field, then the next. Saved with the workspace. With none, rows sort by the first three columns.">
+                                <TextBlock x:Name="SortCount" Style="{DynamicResource PaneCount}"/>
+                                <TextBlock x:Name="SortChevron" Text="&#x25BE;" Style="{DynamicResource PaneChevron}"/>
+                                <TextBlock Text="SORT" Style="{DynamicResource PaneHeading}"/>
+                            </DockPanel>
+                            <StackPanel x:Name="SortBody">
+                                <Border Style="{DynamicResource PaneDivider}"/>
+                                <StackPanel x:Name="SortStack" Style="{DynamicResource PaneItems}"/>
+                            </StackPanel>
+                            <StackPanel x:Name="SortEditor" Margin="6,6,0,0">
+                                <TextBlock Text="Then sort by" x:Name="SortEditorLabel" Style="{DynamicResource Muted}" Margin="0,0,0,4"/>
+                                <DockPanel>
+                                    <Button x:Name="SortAdd" DockPanel.Dock="Right" Content="Add" Margin="4,0,0,0"
+                                            Padding="10,3" Click="on_sort_add"
+                                            ToolTip="Add this sort field (ascending; click its arrow to flip it)."/>
+                                    <ComboBox x:Name="SortField" Style="{DynamicResource PaneCombo}" IsEditable="True"
+                                              IsTextSearchEnabled="True" ToolTip="Parameter to sort by"/>
+                                </DockPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
                     <!-- Not shown: every other parameter, with search. Fills
                          the rest of the pane; shrinks to its heading when the
                          category has no other parameters. -->
-                    <Border x:Name="OtherSection" Grid.Row="3" Margin="0"
+                    <Border x:Name="OtherSection" Grid.Row="4" Margin="0"
                             Style="{DynamicResource PaneSectionBox}"
                             BorderBrush="{DynamicResource EdgeOther}">
                         <Grid>
@@ -238,9 +286,11 @@
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
-                            <DockPanel x:Name="OtherHeader" Grid.Row="0" Style="{DynamicResource PaneHeader}"
+                            <DockPanel x:Name="OtherHeader" Grid.Row="0" Style="{DynamicResource PaneHeader}" Tag="other"
+                                       MouseLeftButtonUp="on_section_click"
                                        ToolTip="Every other parameter. Tick one to add it as a column. Columns you add live only in Schedule Master: they are never added to the Revit schedule.">
                                 <TextBlock x:Name="ParamCount" Style="{DynamicResource PaneCount}"/>
+                                <TextBlock x:Name="OtherChevron" Text="&#x25BE;" Style="{DynamicResource PaneChevron}"/>
                                 <TextBlock Text="NOT SHOWN" Style="{DynamicResource PaneHeading}"/>
                             </DockPanel>
                             <Grid x:Name="OtherBody" Grid.Row="1">
@@ -252,7 +302,7 @@
                                 <Border Grid.Row="0" Style="{DynamicResource PaneDivider}"/>
                                 <Grid Grid.Row="1" Margin="6,0,0,6">
                                     <TextBox x:Name="ParamSearch" TextChanged="on_param_search"/>
-                                    <TextBlock x:Name="ParamSearchHint" Text="Find a parameter" Margin="8,0,0,0"
+                                    <TextBlock x:Name="ParamSearchHint" Text="Search parameters (filters this list)" Margin="8,0,0,0"
                                                VerticalAlignment="Center" IsHitTestVisible="False"
                                                Style="{DynamicResource Muted}"/>
                                 </Grid>
@@ -276,7 +326,7 @@
                           AutoGenerateColumns="False"
                           CanUserAddRows="False"
                           CanUserDeleteRows="False"
-                          CanUserReorderColumns="False"
+                          CanUserReorderColumns="True"
                           CanUserSortColumns="True"
                           CanUserResizeRows="False"
                           SelectionUnit="CellOrRowHeader"
@@ -295,6 +345,7 @@
                           CellEditEnding="on_cell_edit_ending"
                           PreviewKeyDown="on_grid_key"
                           PreviewMouseDown="on_grid_mouse_down"
+                          ColumnReordered="on_column_reordered"
                           MouseDoubleClick="on_grid_double_click"/>
                 <!-- Fill handle (Excel-style drag fill), drawn over the grid -->
                 <Canvas x:Name="FillLayer" ClipToBounds="True">
@@ -322,8 +373,12 @@
                 <DockPanel>
                     <TextBlock x:Name="PickerTitle" DockPanel.Dock="Top" Margin="2,0,0,4" Style="{DynamicResource Muted}"
                                Text="Type to filter, Enter to open, Esc to close"/>
-                    <TextBox x:Name="PickerFilter" DockPanel.Dock="Top" Margin="0,0,0,6"
-                             TextChanged="on_picker_filter" PreviewKeyDown="on_picker_key"/>
+                    <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <TextBox x:Name="PickerFilter" TextChanged="on_picker_filter" PreviewKeyDown="on_picker_key"/>
+                        <TextBlock x:Name="PickerFilterHint" Text="Search" Margin="8,0,0,0"
+                                   VerticalAlignment="Center" IsHitTestVisible="False"
+                                   Style="{DynamicResource Muted}"/>
+                    </Grid>
                     <ListBox x:Name="PickerList" MaxHeight="420" BorderThickness="0"
                              PreviewMouseLeftButtonUp="on_picker_click" PreviewKeyDown="on_picker_key"/>
                 </DockPanel>
