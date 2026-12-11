@@ -107,4 +107,34 @@ The UX checklist (docs/ux-standards.md) applies to every tool. What an existing 
 - The Save workspace and Make Revit schedule name prompts are pyRevit's own dialog (OK button, no default focus control of ours).
 - Builder's Category and Workspace lists keep their own search box; Not shown's search filters only that group.
 - Long reads show "Loading..." but no progress bar past 10 seconds.
-- 3.6.1: the pane's ▲ ▼ column arrows show only on the row under the mouse (or with keyboard focus), Aaron's choice to keep the list clean. Moving a column still never needs the hover: drag the field or its header, or Alt+Up / Alt+Down.
+
+
+**ColorSchemeCopy 0.1.1**
+
+- It's a dialog, so it opens centred on Revit and doesn't remember its size.
+
+**MatList 0.1.1**
+
+- A scan shows "Scanning…" but no progress bar, even on a very large model.
+
+**Rename&Dup 1.2.3**
+
+- Typing a name in the preview takes a second click on a selected row (or double-click, or F2); there's no one-click edit button.
+- Column widths and header-click sort in both grids aren't remembered.
+
+**NoMoreCopy1 1.2.1**
+
+- None known.
+
+**Update & Reload 1.2.1**
+
+- Shift+click (reload without updating) has no button of its own; pyRevit's own Reload does the same thing.
+
+**Tab Layouts 0.1.1**
+
+- The Load window is resizable but opens centred each time instead of where it was last closed.
+
+**Valet Lite 2.5.1**
+
+- Library scans show status text, not a progress bar.
+- Colours come from its own palette (see the known gap at the top of this page).

@@ -70,7 +70,7 @@ Prevent mistakes first, make them easy to undo second, ask "are you sure" last.
 - **Prevent bad input** with dropdowns, checkboxes and red flags on values that won't save, rather than errors after the fact. Verified ([NN/g H5][nng-h]).
 - **One Revit undo per action.** Each write is one named transaction, so Ctrl+Z in Revit backs it out in one step. Inferred from NN/g's "do go to great lengths to provide undo" ([NN/g, confirmations][nng-confirm]).
 - **Confirm only what's big or can't be undone** (deleting elements, writing to many elements). Never confirm closing or routine actions. Verified ([Microsoft checklist][ms-check]; [NN/g, confirmations][nng-confirm]).
-- **Confirmations name the outcome** ("Update 340 elements?") with buttons that say what they do ("Update", "Don't update"), never OK/Cancel. Verified ([Microsoft, confirmations][ms-confirm]; [NN/g, confirmations][nng-confirm]).
+- **Confirmations name the outcome** ("Update 340 elements?") with buttons that say what they do ("Update", "Don't update"), never OK/Cancel. Verified ([Microsoft, confirmations][ms-confirm]; [NN/g, confirmations][nng-confirm]). In code: `flylow_ui.ask.ask(message, do_label, keep_label, title)`.
 - **Error messages say what, where and how to fix**, in plain words, next to the problem, naming the element and value. No blame, no codes. Verified ([NN/g, error messages][nng-err]; [Microsoft checklist][ms-check]).
 - **Keep what the user entered** when something fails. Verified ([NN/g, error messages][nng-err]).
 - **Softer words:** "unable to", not "failed to"; "not valid", not "illegal"; "problem", not "error". Verified ([Microsoft checklist][ms-check]).

@@ -252,7 +252,7 @@ class Section(object):
         self.window = window
         self.key = key
         self.title = L.SECTION_TITLES[key]
-        self.expanded = L.START_EXPANDED[key]
+        self.expanded = window.expanded.get(key, L.START_EXPANDED[key])
         self.rows = []
         self.root = StackPanel()
         self.header = Border()
@@ -293,12 +293,8 @@ class Section(object):
         self.body.Visibility = (Visibility.Visible if self.expanded
                                 else Visibility.Collapsed)
         if self.expanded and not shown:
-            if searching and self.rows:
-                self.empty.Text = u"No matches."
-            elif self.key == L.FAVORITES:
-                self.empty.Text = u"Click a star to keep a material here."
-            else:
-                self.empty.Text = u"None."
+            self.empty.Text = hints.empty_text(self.key, searching,
+                                               bool(self.rows))
             self.empty.Visibility = Visibility.Visible
         else:
             self.empty.Visibility = Visibility.Collapsed
@@ -310,6 +306,7 @@ class Section(object):
 
     def _on_header(self, sender, args):
         self.expanded = not self.expanded
+        self.window.save_expanded()
         self.window.apply_search()
 
 
@@ -331,6 +328,7 @@ class MatListWindow(forms.WPFWindow):
         self.closed = False
         self.data = None
         self.favorites = L.load_favorites(cfg.get_option("favorites", u""))
+        self.expanded = L.load_expanded(cfg.get_option("expanded", u""))
         self.rows_by_text = {}        # image text -> [Row]
         self.thumbs = {}              # image text -> bitmap (or None)
         self.current = None
@@ -351,6 +349,12 @@ class MatListWindow(forms.WPFWindow):
         window_place.restore(self, cfg, "window", min_size=(260, 360))
         self._show_preview(None)
         self.apply_search()
+
+    def save_expanded(self):
+        """Remember which lists are open (UX standards §3)."""
+        state = dict((s.key, s.expanded) for s in self.sections)
+        self.cfg.set_option("expanded", L.dump_expanded(state))
+        self.save_cfg()
 
     # ----- data ---------------------------------------------------------------
 
@@ -569,9 +573,10 @@ class MatListWindow(forms.WPFWindow):
                 return
             self.toggle_favorite(self.current.name)
         elif key == Key.Escape:
-            if not self.SearchBox.Text:
-                return
-            self.SearchBox.Text = u""
+            if self.SearchBox.Text:
+                self.SearchBox.Text = u""
+            else:
+                self.Close()      # Esc closes (UX standards §4)
         elif key == Key.F5:
             self._on_refresh(None, None)
         else:

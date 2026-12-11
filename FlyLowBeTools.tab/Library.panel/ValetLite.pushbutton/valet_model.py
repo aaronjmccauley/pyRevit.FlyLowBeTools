@@ -101,7 +101,7 @@ def shortcuts(key=MODE_KEY):
     return (
         (u"Just type", u"search, from anywhere in the window"),
         (key, u"switch between your libraries and this model (keeps the search; change the key in Settings)"),
-        (u"Esc", u"clear the search"),
+        (u"Esc", u"clear the search, or close the window when it's empty"),
         (u"Enter", u"place the picked type (library families load first)"),
         (u"Double-click a tile", u"same as Enter"),
         (u"Ctrl or Shift + click", u"pick several types"),
@@ -112,9 +112,28 @@ SHORTCUTS = shortcuts()
 
 _HINTS = {
     "library": u"Type to search  ·  {k} this model  ·  Enter load + place  ·  Esc clear",
-    "model": u"Type to search  ·  {k} back to libraries  ·  Enter place",
+    "model": u"Type to search  ·  {k} back to libraries  ·  Enter place  ·  Esc close",
     "model_search": u"Enter place  ·  {k} back to libraries  ·  Esc clear",
 }
+
+
+def empty_text(model_mode, total, searching, filtered_by_category, model_name=None,
+               key=MODE_KEY):
+    """What the empty tile area says (UX standards §5: say why it's empty
+    and what to do). total: families before search and category filters."""
+    if total and (searching or filtered_by_category):
+        what = []
+        if searching:
+            what.append(u"clear the search (Esc)")
+        if filtered_by_category:
+            what.append(u"pick All categories")
+        return u"No families match. Try other words, or " + u" or ".join(what) + u"."
+    if model_mode:
+        return (u"No loadable families in {0}. Press {1} to go back to your "
+                u"libraries.").format(model_name or u"this model", key or MODE_KEY)
+    return (u"No families here yet. If the libraries are still being read, "
+            u"families appear as they're found. Otherwise add a library "
+            u"folder in Settings...")
 
 
 def hint(context, key=MODE_KEY):
