@@ -5,6 +5,7 @@ In-house pyRevit tools for Revit 2025 (pyRevit 6.4, IronPython 2.7), packaged as
 | Tool | Panel | What it does | Docs |
 | --- | --- | --- | --- |
 | Update & Reload (v1.1.0) | FlyLow | Pull the latest FlyLowBeTools from GitHub and reload pyRevit in one click (Shift+click: reload only), once Valet Lite and Schedule Master are closed | [docs/reload.md](docs/reload.md) |
+| Super Align (v0.1) | Modify | A palette that stays open and lines up whatever is selected (tags, text, detail items, families, walls, viewports on sheets) by the edges you see, also in rotated views: Left, Center, Right, Top, Middle, Bottom to the selection, a key object or a picked line, plus distribute with equal or fixed gaps | [docs/super-align.md](docs/super-align.md) |
 | Valet Lite (v2.2.0) | Library | Family browser: search office libraries with thumbnails, load only the types you need, place them or drag them into a view | [docs/valet-lite.md](docs/valet-lite.md) |
 | MatList (v0.1) | Materials | A panel that stays open with every material name (Favorites, Used in model, Loaded but unused) and its image: click a name to copy it into a material parameter | [docs/matlist.md](docs/matlist.md) |
 | Schedule Master (v3.6.1) | Schedules | Edit and QA/QC a schedule in an Excel-style grid: add any parameter as a column, switch filters off to see what it leaves out, edit every area across schemes, or build a working view of any category without a schedule (Builder), then save as one reviewed Revit undo step without touching the schedule itself | [docs/schedule-master.md](docs/schedule-master.md) |
@@ -39,6 +40,7 @@ To update by hand: **FlyLow → Update & Reload**, or `pyrevit extensions update
 FlyLowBeTools.tab/
   bundle.yaml                     panel order, left to right (list new panels here)
   FlyLow.panel/Reload.pushbutton/
+  Modify.panel/SuperAlign.pushbutton/
   Library.panel/ValetLite.pushbutton/
   Materials.panel/MatList.pushbutton/
   Schedules.panel/Schedule Master.pushbutton/
@@ -53,6 +55,7 @@ lib/flylow_nomorecopy/            NoMoreCopy1: duplicate detection, rename form,
 lib/flylow_session/               Update & Reload: open-window check, GitHub fast-forward
 lib/flylow_colorscheme/           ColorSchemeCopy: Replace/Merge plan, scheme reading and writing, window
 lib/flylow_matlist/              MatList: used/unused split, favourites, texture lookup, panel
+lib/flylow_superalign/           Super Align: align and distribute maths, view measuring, palette
 lib/flylow_tablayouts/            Tab Layouts: layout data, per-user store, view tabs and tab groups, windows
 docs/                             one page per tool
   handoffs/                       dated coding-session handoffs (YYYY.MM.DD Handoff - <Topic>.md)
