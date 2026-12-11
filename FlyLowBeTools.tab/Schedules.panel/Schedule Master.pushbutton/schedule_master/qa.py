@@ -148,6 +148,18 @@ def reorder_subset(keys, subset):
     return out
 
 
+def move_to(keys, key, target, after=False):
+    """`keys` with `key` moved next to `target`: just before it, or just
+    after it when `after` (a pane field dropped on the lower half of
+    another). Unchanged when either isn't in the list."""
+    if key not in keys or target not in keys or key == target:
+        return list(keys)
+    out = [k for k in keys if k != key]
+    at = out.index(target) + (1 if after else 0)
+    out.insert(at, key)
+    return out
+
+
 def pane_items(available, columns, extra_tag=u"tool only", order=None):
     """Rows of the parameter pane.
 

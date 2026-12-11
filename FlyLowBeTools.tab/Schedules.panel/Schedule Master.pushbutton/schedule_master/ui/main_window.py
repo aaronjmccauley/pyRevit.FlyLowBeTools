@@ -11,9 +11,10 @@ from System import Action, TimeSpan
 from System.Collections.Generic import List
 from System.Windows import (Clipboard, FontWeights, Point, TextWrapping,
                             Thickness, VerticalAlignment, Visibility)
-from System.Windows import RoutedEventHandler
+from System.Windows import (DataObject, DragDrop, DragDropEffects,
+                            RoutedEventHandler, SystemParameters)
 from System.Windows.Controls import (
-    Button, Canvas, ListBoxItem, CheckBox, ComboBox, DataGrid, DataGridCell,
+    Border, Button, Canvas, ListBoxItem, CheckBox, ComboBox, DataGrid, DataGridCell,
     DataGridCellInfo, DataGridEditAction, DataGridEditingUnit, DataGridRow,
     Dock, DockPanel,
     ScrollChangedEventHandler, ScrollViewer, TextBlock, TextBox,
@@ -166,6 +167,11 @@ class MainWindow(forms.WPFWindow):
         # whether each section has anything to show.
         self.collapsed = _load_collapsed()
         self.section_items = {}
+        # Pane column rows (key -> (row border, checkbox)), a drag in
+        # progress, and the field to give focus back to after a move.
+        self.pane_rows = {}
+        self.pane_drag = None
+        self.pane_focus_key = None
         self.ready = False
 
         self.bridge = Bridge(self.logger)
@@ -1882,20 +1888,163 @@ class MainWindow(forms.WPFWindow):
             self.report_error(u"Couldn't move the column",
                               traceback.format_exc())
 
+    def _pane_column_keys(self):
+        return [i["key"] for i in self.pane_items
+                if i["group"] == qa.GROUP_SCHEDULE]
+
+    def move_pane_column(self, moved, focus_key=None):
+        """Apply a new order of the pane's column list to the grid."""
+        self.pane_focus_key = focus_key
+        self.set_order(qa.reorder_subset(self._grid_order_keys(), moved))
+
     def _move_handler(self, key, step):
         def handler(sender, args):
             try:
-                shown = [i["key"] for i in self.pane_items
-                         if i["group"] == qa.GROUP_SCHEDULE]
+                shown = self._pane_column_keys()
                 if key not in shown:
                     return
-                moved = B.move(shown, shown.index(key), step)
-                self.set_order(qa.reorder_subset(self._grid_order_keys(),
-                                                 moved))
+                self.move_pane_column(B.move(shown, shown.index(key), step),
+                                      key)
             except Exception:
                 self.report_error(u"Couldn't move the column",
                                   traceback.format_exc())
         return handler
+
+    # Dragging a field in the pane's column list (the grid follows), with
+    # arrows on the row under the mouse and Alt+Up / Alt+Down.
+
+    def _column_row(self, item, box, first, last):
+        key = item["key"]
+        border = Border()
+        border.Tag = key
+        # A background, so the whole row takes the drag, not just its text.
+        border.SetResourceReference(Border.BackgroundProperty, "PaneSection")
+        border.AllowDrop = True
+        self._mark_drop(border, None)
+        row = DockPanel()
+        row.LastChildFill = True
+        down = self._small_button(u"▼", u"Move this column right "
+                                  u"(Alt+Down)",
+                                  self._move_handler(key, 1), not last)
+        up = self._small_button(u"▲", u"Move this column left (Alt+Up)",
+                                self._move_handler(key, -1), not first)
+        arrows = (up, down)
+        for arrow in arrows:
+            arrow.Visibility = Visibility.Hidden
+        row.Children.Add(down)
+        row.Children.Add(up)
+        grip = TextBlock()
+        grip.Text = u"≡"
+        grip.Margin = Thickness(0, 0, 4, 0)
+        grip.VerticalAlignment = VerticalAlignment.Center
+        grip.Cursor = Cursors.SizeNS
+        grip.ToolTip = u"Drag to move this column (the grid follows)"
+        grip.SetResourceReference(TextBlock.ForegroundProperty, "FgMuted")
+        DockPanel.SetDock(grip, Dock.Left)
+        row.Children.Add(grip)
+        row.Children.Add(box)
+        border.Child = row
+
+        def show_arrows(flag):
+            for arrow in arrows:
+                arrow.Visibility = (Visibility.Visible if flag
+                                    else Visibility.Hidden)
+
+        border.MouseEnter += lambda s, a: show_arrows(True)
+        border.MouseLeave += lambda s, a: show_arrows(
+            border.IsKeyboardFocusWithin)
+        border.IsKeyboardFocusWithinChanged += lambda s, a: show_arrows(
+            border.IsKeyboardFocusWithin or border.IsMouseOver)
+        border.PreviewMouseLeftButtonDown += self.on_pane_press
+        border.PreviewMouseMove += self.on_pane_drag_move
+        border.DragOver += self.on_pane_drag_over
+        border.DragLeave += lambda s, a: self._mark_drop(s, None)
+        border.Drop += self.on_pane_drop
+        border.PreviewKeyDown += self.on_pane_row_key
+        self.pane_rows[key] = (border, box)
+        return border
+
+    def _mark_drop(self, border, after):
+        """Draw where a dragged field would land: a line above the row
+        (after=False), below it (True), or none (None). Padding swaps with
+        the line so the row never shifts."""
+        border.SetResourceReference(Border.BorderBrushProperty, "Accent")
+        if after is None:
+            border.BorderThickness = Thickness(0)
+            border.Padding = Thickness(0, 2, 0, 2)
+        elif after:
+            border.BorderThickness = Thickness(0, 0, 0, 2)
+            border.Padding = Thickness(0, 2, 0, 0)
+        else:
+            border.BorderThickness = Thickness(0, 2, 0, 0)
+            border.Padding = Thickness(0, 0, 0, 2)
+
+    def on_pane_press(self, sender, args):
+        if self.busy or self.locked:
+            return
+        self.pane_drag = {"key": sender.Tag,
+                          "start": args.GetPosition(self.SchedStack)}
+
+    def on_pane_drag_move(self, sender, args):
+        drag = self.pane_drag
+        if drag is None:
+            return
+        if args.LeftButton.ToString() != "Pressed":
+            self.pane_drag = None
+            return
+        point = args.GetPosition(self.SchedStack)
+        if (abs(point.Y - drag["start"].Y)
+                < SystemParameters.MinimumVerticalDragDistance):
+            return
+        self.pane_drag = None
+        try:
+            DragDrop.DoDragDrop(sender, DataObject("FlyLowColumn",
+                                                   drag["key"]),
+                                DragDropEffects.Move)
+        except Exception:
+            self.report_error(u"Couldn't move the column",
+                              traceback.format_exc())
+
+    def _drop_after(self, sender, args):
+        return args.GetPosition(sender).Y > sender.ActualHeight / 2.0
+
+    def on_pane_drag_over(self, sender, args):
+        if not args.Data.GetDataPresent("FlyLowColumn"):
+            args.Effects = getattr(DragDropEffects, "None")
+        else:
+            args.Effects = DragDropEffects.Move
+            self._mark_drop(sender, self._drop_after(sender, args))
+        args.Handled = True
+
+    def on_pane_drop(self, sender, args):
+        self._mark_drop(sender, None)
+        if not args.Data.GetDataPresent("FlyLowColumn"):
+            return
+        args.Handled = True
+        key = args.Data.GetData("FlyLowColumn")
+        try:
+            shown = self._pane_column_keys()
+            moved = qa.move_to(shown, key, sender.Tag,
+                               self._drop_after(sender, args))
+            if moved != shown:
+                self.move_pane_column(moved)
+        except Exception:
+            self.report_error(u"Couldn't move the column",
+                              traceback.format_exc())
+
+    def on_pane_row_key(self, sender, args):
+        """Alt+Up / Alt+Down move the focused field (Alt turns the key
+        into a system key)."""
+        if args.Key != Key.System or args.SystemKey not in (Key.Up,
+                                                            Key.Down):
+            return
+        args.Handled = True
+        key = sender.Tag
+        shown = self._pane_column_keys()
+        if key in shown:
+            self.move_pane_column(
+                B.move(shown, shown.index(key),
+                       -1 if args.SystemKey == Key.Up else 1), key)
 
     def _check(self, content, checked, handler, tooltip=None):
         box = CheckBox()
@@ -1919,6 +2068,7 @@ class MainWindow(forms.WPFWindow):
         for stack in stacks.values():
             stack.Children.Clear()
         needle = self.ParamSearch.Text
+        self.pane_rows = {}
         schedule_items = []
         last_schedule = next((i for i in reversed(self.pane_items)
                               if i["group"] == qa.GROUP_SCHEDULE), None)
@@ -1951,21 +2101,13 @@ class MainWindow(forms.WPFWindow):
                 box.SetResourceReference(CheckBox.ForegroundProperty,
                                          "FgMuted")
             if item["group"] == qa.GROUP_SCHEDULE:
-                # The visible column menu: move buttons beside each column
-                # (dragging a grid header does the same).
-                row = DockPanel()
-                row.LastChildFill = True
+                # The column menu: drag a field (the grid follows, as when
+                # dragging a header), arrows on the row under the mouse,
+                # Alt+Up / Alt+Down from the keyboard.
                 first = not schedule_items
                 schedule_items.append(item)
-                row.Children.Add(self._small_button(
-                    u"▼", u"Move this column right",
-                    self._move_handler(item["key"], 1),
-                    item is not last_schedule))
-                row.Children.Add(self._small_button(
-                    u"▲", u"Move this column left",
-                    self._move_handler(item["key"], -1), not first))
-                row.Children.Add(box)
-                stacks[item["group"]].Children.Add(row)
+                stacks[item["group"]].Children.Add(self._column_row(
+                    item, box, first, item is last_schedule))
                 continue
             stacks[item["group"]].Children.Add(box)
         self.show_pane_counts()
@@ -1975,6 +2117,10 @@ class MainWindow(forms.WPFWindow):
         self.show_section("hidden", qa.GROUP_HIDDEN in groups)
         self.show_section("schedule", qa.GROUP_SCHEDULE in groups)
         self.show_section("other", qa.GROUP_OTHER in groups)
+        focus = self.pane_rows.get(self.pane_focus_key)
+        self.pane_focus_key = None
+        if focus is not None:
+            self.later(focus[1].Focus, DispatcherPriority.Loaded)
         self.later(lambda: self.ParamScroll.ScrollToVerticalOffset(offset),
                    DispatcherPriority.Loaded)
 
