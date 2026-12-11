@@ -1,6 +1,6 @@
 # UI standards
 
-Every FlyLowBeTools tool should look like part of one toolbar. These rules apply to **every pyRevit tool**, new and existing. When a change touches a tool that doesn't meet them yet, bring it in line in the same piece of work.
+Every FlyLowBeTools tool should look like part of one toolbar. How tools behave (wording, clicks, grids, windows, errors) is in [ux-standards.md](ux-standards.md). These rules apply to **every pyRevit tool**, new and existing. When a change touches a tool that doesn't meet them yet, bring it in line in the same piece of work.
 
 Known gap: Valet Lite keeps its own window palette; apart from the tagline magenta, its colours don't come from `flylow_ui.palette` yet.
 
@@ -94,6 +94,7 @@ If a window has keyboard shortcuts, people should never have to guess them.
 - [ ] Shortcuts shown in a bottom-left hint and a "?" list
 - [ ] Window set up with `flylow_ui.theme`; tooltips on every option and input
 - [ ] Main window reopens where it was closed (`flylow_ui.window_place`)
+- [ ] Passes the [UX standards checklist](ux-standards.md#checklist-new-tools-and-existing-tools-when-touched)
 
 ## UX checklist gaps
 
