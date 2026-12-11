@@ -8,6 +8,7 @@ work.
 - Revit busy (editing a group): when a queued action is too old to run.
 - Type labels with how many of each type are placed.
 - The keyboard hint line and the "?" shortcut list (docs/ui-standards.md §5).
+- Search ranking: whole-word name matches before part-word ones.
 """
 
 MODE_KEY = u"/"
@@ -145,3 +146,54 @@ def hint(context, key=MODE_KEY):
 def shortcut_list(key=MODE_KEY):
     """Every shortcut, one per line, for the "?" tooltip."""
     return u"\n".join(u"{0}: {1}".format(k, v) for k, v in shortcuts(key))
+
+
+# ---------------------------------------------------------------------------
+# Search ranking: whole-word name matches before part-word ones
+# ---------------------------------------------------------------------------
+# Tiers for one search word against a family name (lower comes first):
+#   1 the name starts with the word        "Gate - Fence"
+#   2 the whole word, anywhere             "Covrit-Gate"
+#   3 the start of a word                  "Gateway Arch"
+#   4 anywhere inside a word               "Corrugated Panel"
+#   5 not in the name (it matched the category, folder, OmniClass or a type)
+# Letters and digits make up words; anything else (space, - _ . ( ) etc.)
+# is a boundary.
+NOT_IN_NAME = 5
+
+
+def _is_word_char(ch):
+    return ch.isalnum()
+
+
+def word_tier(word, name):
+    """The best tier (1 to 5, see above) for one lowercase search word in a
+    lowercase family name."""
+    if not word:
+        return NOT_IN_NAME
+    best = NOT_IN_NAME
+    n = len(word)
+    i = name.find(word)
+    while i != -1:
+        starts = i == 0 or not _is_word_char(name[i - 1])
+        end = i + n
+        ends = end >= len(name) or not _is_word_char(name[end])
+        if starts and ends:
+            tier = 1 if i == 0 else 2
+        elif starts:
+            tier = 3
+        else:
+            tier = 4
+        if tier < best:
+            best = tier
+            if best == 1:
+                break
+        i = name.find(word, i + 1)
+    return best
+
+
+def rank_key(words, name):
+    """Sort key for a family that matched every search word: the sum of
+    each word's tier, then the name A to Z. words and name in lowercase.
+    With one word this is exactly tier, then A to Z."""
+    return (sum(word_tier(w, name) for w in words), name)

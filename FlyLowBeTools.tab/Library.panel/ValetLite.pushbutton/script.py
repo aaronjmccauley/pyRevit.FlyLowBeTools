@@ -18,7 +18,7 @@ Nothing is installed. Per-library indexes and thumbnails are cached in
 %APPDATA%\\ValetLite.
 """
 __title__ = "Valet\nLite"
-VERSION = "2.5.1"
+VERSION = "2.5.2"
 __persistentengine__ = True   # the window stays open, so the engine must stay alive
 
 import os
@@ -1725,7 +1725,11 @@ class ValetWindow(forms.WPFWindow):
                 if terms and not all(t in it.haystack for t in terms):
                     continue
                 shown.append(it)
-        if len(lists) > 1:
+        if terms:
+            # Whole-word name matches first ("Gate - Fence" before
+            # "Corrugated..."), A to Z within each tier (valet_model.rank_key).
+            shown.sort(key=lambda i: vm.rank_key(terms, i.sort_key))
+        elif len(lists) > 1:
             shown.sort(key=lambda i: i.sort_key)
         self.shown = shown
         self._rebuild_rows(keep_scroll)
