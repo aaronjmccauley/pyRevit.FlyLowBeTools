@@ -261,19 +261,91 @@ class BuilderState(object):
 
     name        saved name, or None while unsaved
     category    {"id": int, "name": text}
-    fields      [ref + {"shown": bool}] the view's columns, in order
+    fields      [ref + {"shown": bool}] the view's columns, in order (the
+                grid shows them in this order; dragging a header or the
+                pane's move buttons change it)
     rules       [{"field": ref, "op", "value", "on"}] the tool's filters
+    sorts       [{"field": ref, "desc": bool}] sort order, like Revit's
+                Sorting/Grouping tab: sort by the first, then by the next
     """
 
-    def __init__(self, category, name=None, fields=None, rules=None):
+    def __init__(self, category, name=None, fields=None, rules=None,
+                 sorts=None):
         self.category = dict(category)
         self.name = name
         self.fields = [dict(f) for f in (fields or [])]
         self.rules = [dict(r, field=dict(r["field"])) for r in (rules or [])]
+        self.sorts = [{"field": dict(x["field"]), "desc": bool(x.get("desc"))}
+                      for x in (sorts or [])]
 
     def copy(self):
         return BuilderState(self.category, self.name, self.fields,
-                            self.rules)
+                            self.rules, self.sorts)
+
+    def field_index(self, ref):
+        for i, field in enumerate(self.fields):
+            if same_ref(field, ref):
+                return i
+        return None
+
+    def add_field(self, ref):
+        """Add a column at the end (shown). True if it wasn't there."""
+        i = self.field_index(ref)
+        if i is not None:
+            if self.fields[i].get("shown", True):
+                return False
+            self.fields[i]["shown"] = True
+            return True
+        field = dict(ref)
+        field["shown"] = True
+        self.fields.append(field)
+        return True
+
+    def remove_field(self, ref):
+        i = self.field_index(ref)
+        if i is not None:
+            del self.fields[i]
+
+    def reorder_fields(self, refs):
+        """Put the fields in the order of `refs` (the grid's order); any
+        field not named keeps its place at the end."""
+        ordered, rest = [], list(self.fields)
+        for ref in refs:
+            for field in rest:
+                if same_ref(field, ref):
+                    ordered.append(field)
+                    rest.remove(field)
+                    break
+        self.fields = ordered + rest
+
+    def field_keys(self, available):
+        """The column keys of the fields this model has, in field order
+        (the grid's column order)."""
+        keys = []
+        for field in self.fields:
+            entry = resolve(field, available)
+            if entry is not None and entry["key"] not in keys:
+                keys.append(entry["key"])
+        return keys
+
+    def reorder_to_keys(self, keys, available):
+        """Put the fields in the order of column `keys` (a dragged header
+        or a move button). Fields this model doesn't have keep their place
+        at the end."""
+        refs = []
+        for key in keys:
+            for field in self.fields:
+                entry = resolve(field, available)
+                if entry is not None and entry["key"] == key:
+                    refs.append(field)
+                    break
+        self.reorder_fields(refs)
+
+    def present_fields(self, available):
+        """The fields this model has: what Save workspace keeps (a missing
+        parameter is dropped, as the banner says)."""
+        return [dict(f) for f in self.fields
+                if resolve(f, available) is not None]
 
     def title(self):
         """The workspace dropdown's text."""
@@ -305,7 +377,9 @@ class BuilderState(object):
                 "rules": [{"field": _clean_ref(r["field"]), "op": r["op"],
                            "value": _text(r.get("value") or u""),
                            "on": bool(r.get("on", True))}
-                          for r in self.rules]}
+                          for r in self.rules],
+                "sorts": [{"field": _clean_ref(x["field"]),
+                           "desc": bool(x.get("desc"))} for x in self.sorts]}
 
     @classmethod
     def from_dict(cls, name, data):
@@ -324,9 +398,48 @@ class BuilderState(object):
                 rules.append(make_rule(_clean_ref(r["field"]), op,
                                        _text(r.get("value") or u""),
                                        r.get("on", True)))
+            sorts = [{"field": _clean_ref(x["field"]),
+                      "desc": bool(x.get("desc"))}
+                     for x in data.get("sorts") or []]
         except (KeyError, TypeError, ValueError, AttributeError):
             return None
-        return cls(category, name, [f for f in fields if f], rules)
+        return cls(category, name, [f for f in fields if f], rules, sorts)
+
+
+def sort_label(sort):
+    """'Base Level, ascending' for the Sort pane."""
+    return u"{0}, {1}".format(ref_label(sort["field"]),
+                              u"descending" if sort.get("desc")
+                              else u"ascending")
+
+
+def sort_key(kind, raw, text):
+    """How one cell sorts, as Revit sorts a schedule field: numbers and
+    lengths by value, everything else by text with numbers inside it in
+    order ("Level 2" before "Level 10"). Blank cells sort first."""
+    text = text or u""
+    if not text.strip():
+        return (0, 0, [])
+    if kind in (V.KIND_DOUBLE, V.KIND_INTEGER) and raw is not None:
+        try:
+            return (1, float(raw), [])
+        except (TypeError, ValueError):
+            pass
+    parts = [(0, int(p), u"") if p.isdigit() else (1, 0, p.lower())
+             for p in re.split(r"(\d+)", text) if p != u""]
+    return (2, 0, parts)
+
+
+def move(items, index, step):
+    """A copy of items with items[index] moved by step (-1 up, +1 down),
+    clamped to the ends."""
+    items = list(items)
+    if not 0 <= index < len(items):
+        return items
+    target = max(0, min(len(items) - 1, index + step))
+    item = items.pop(index)
+    items.insert(target, item)
+    return items
 
 
 def _rule_key(rule):
@@ -344,28 +457,6 @@ def _clean_ref(data, keep_shown=False):
     if keep_shown:
         ref["shown"] = bool(data.get("shown", True))
     return ref
-
-
-def fields_from_columns(columns, available):
-    """The view's fields from the grid's columns: every parameter column
-    that's ticked, plus the view's own columns that are unticked (they stay
-    in the view, hidden). Columns only read for a filter are left out."""
-    by_key = dict((e["key"], e) for e in available)
-    fields = []
-    for column in columns:
-        if getattr(column, "virtual", False) or column.param_id is None:
-            continue
-        in_view = not column.extra
-        if not (column.shown or in_view):
-            continue
-        entry = by_key.get(column.key)
-        ref = ref_of(entry) if entry else {
-            "name": column.heading, "is_type": bool(column.is_type),
-            "bip": column.param_id if column.param_id < 0 else None,
-            "guid": None}
-        ref["shown"] = bool(column.shown)
-        fields.append(ref)
-    return fields
 
 
 def unique_name(name, existing):

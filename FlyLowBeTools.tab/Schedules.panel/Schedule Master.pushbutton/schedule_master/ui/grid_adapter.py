@@ -27,7 +27,7 @@ from System.Windows.Data import Binding, BindingMode, UpdateSourceTrigger
 from System.Windows.Markup import XamlReader
 from System.Windows.Media import VisualTreeHelper
 
-from schedule_master import config
+from schedule_master import config, qa
 from schedule_master import table_model as TM
 
 _NS = (u'xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" '
@@ -184,8 +184,9 @@ class GridAdapter(object):
         style.Triggers.Add(trigger)
         return style
 
-    def build(self, model):
-        """Create the DataTable and grid columns for a model."""
+    def build(self, model, order=None):
+        """Create the DataTable and grid columns for a model. `order`:
+        column keys in display order (qa.display_order)."""
         self.model = model
         table = DataTable()
         table.Columns.Add("_r", clr.GetClrType(Int32))
@@ -236,6 +237,28 @@ class GridAdapter(object):
         grid.RowHeaderWidth = 34 if grouped else 18
         self.table = table
         grid.ItemsSource = table.DefaultView
+        self.apply_order(order)
+
+    def apply_order(self, order):
+        """Show the columns in the order of `order` (column keys); columns
+        not named follow in model order. Model indexes never change, only
+        where each column sits on screen."""
+        if self.model is None:
+            return
+        by_index = dict((self.column_index(col), col)
+                        for col in self.grid.Columns)
+        for position, c in enumerate(qa.display_order(self.model.columns,
+                                                      order)):
+            column = by_index.get(c)
+            if column is not None and column.DisplayIndex != position:
+                column.DisplayIndex = position
+
+    def refresh_header(self, c):
+        """Redraw model column c's header (after it joins or leaves the
+        workspace's columns)."""
+        for grid_column in self.grid.Columns:
+            if self.column_index(grid_column) == c:
+                grid_column.Header = self._header(self.model.columns[c])
 
     def _make_column(self, model, c):
         """A grid column whose editor matches Revit's schedule: a dropdown

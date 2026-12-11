@@ -271,6 +271,15 @@
     <Style x:Key="PaneHeader" TargetType="DockPanel">
         <Setter Property="LastChildFill" Value="True"/>
         <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <!-- Section headers fold: click anywhere on the heading line. -->
+    <Style x:Key="PaneChevron" TargetType="TextBlock">
+        <Setter Property="DockPanel.Dock" Value="Left"/>
+        <Setter Property="Foreground" Value="{DynamicResource FgMuted}"/>
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="Width" Value="14"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
     <Style x:Key="PaneHeading" TargetType="TextBlock">
         <Setter Property="Foreground" Value="{DynamicResource Fg}"/>

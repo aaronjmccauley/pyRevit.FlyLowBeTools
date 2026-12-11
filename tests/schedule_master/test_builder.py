@@ -184,24 +184,96 @@ def test_view_options_carry_the_builder_state():
     assert not options.shows_excluded()
 
 
-def test_fields_from_columns_keeps_view_columns_and_ticked_extras():
-    view = Column(0, u"Family and Type", param_id=-1002052,
-                  key=u"p-1002052:inst")
-    hidden_view = Column(1, u"Finish", param_id=502, is_type=True,
-                         key=u"p502:type")
-    hidden_view.shown = False
-    added = Column(2, u"Mark", param_id=-1001203, key=u"p-1001203:inst")
-    added.extra = True
-    filter_only = Column(3, u"Fire Rating", param_id=501, key=u"p501:inst")
-    filter_only.extra = True
-    filter_only.shown = False
-    virtual = Column(4, u"In schedule", key=qa.IN_SCHEDULE_KEY)
-    virtual.virtual = True
-    fields = B.fields_from_columns(
-        [view, hidden_view, added, filter_only, virtual], AVAILABLE)
-    assert [(f["name"], f["shown"]) for f in fields] == [
-        (u"Family and Type", True), (u"Finish", False), (u"Mark", True)]
-    assert fields[1]["is_type"] is True
+def _fields(*indexes, **kw):
+    out = []
+    for i in indexes:
+        field = B.ref_of(AVAILABLE[i])
+        field["shown"] = True
+        out.append(field)
+    return out
+
+
+def test_add_field_appends_once_and_reshows_a_hidden_one():
+    state = B.BuilderState({"id": -2000100, "name": u"Columns"},
+                           fields=_fields(0))
+    assert state.add_field(B.ref_of(AVAILABLE[1]))
+    assert not state.add_field(B.ref_of(AVAILABLE[1]))
+    assert [f["name"] for f in state.fields] == [u"Family and Type", u"Mark"]
+    state.fields[0]["shown"] = False
+    assert state.add_field(B.ref_of(AVAILABLE[0]))
+    assert state.fields[0]["shown"] is True
+
+
+def test_remove_field():
+    state = B.BuilderState({"id": 1, "name": u"C"}, fields=_fields(0, 1))
+    state.remove_field(B.ref_of(AVAILABLE[0]))
+    assert [f["name"] for f in state.fields] == [u"Mark"]
+    state.remove_field(B.ref_of(AVAILABLE[2]))  # not there: no error
+    assert len(state.fields) == 1
+
+
+def test_field_keys_follow_field_order_and_skip_missing():
+    missing = {"name": u"Gone", "is_type": False, "bip": None,
+               "guid": None, "shown": True}
+    state = B.BuilderState({"id": 1, "name": u"C"},
+                           fields=_fields(2, 0) + [missing])
+    assert state.field_keys(AVAILABLE) == [u"p501:inst", u"p-1002052:inst"]
+    assert [f["name"] for f in state.present_fields(AVAILABLE)] == [
+        u"Fire Rating", u"Family and Type"]
+
+
+def test_reorder_to_keys_keeps_missing_fields_at_the_end():
+    missing = {"name": u"Gone", "is_type": False, "bip": None,
+               "guid": None, "shown": True}
+    state = B.BuilderState({"id": 1, "name": u"C"},
+                           fields=_fields(0, 1) + [missing] + _fields(2))
+    state.reorder_to_keys([u"p501:inst", u"p-1002052:inst",
+                           u"p-1001203:inst"], AVAILABLE)
+    assert [f["name"] for f in state.fields] == [
+        u"Fire Rating", u"Family and Type", u"Mark", u"Gone"]
+
+
+def test_sorts_round_trip_and_copy_is_independent(tmp_path):
+    state = B.BuilderState({"id": -2000100, "name": u"Columns"}, u"QA",
+                           fields=_fields(0),
+                           sorts=[{"field": B.ref_of(AVAILABLE[1]),
+                                   "desc": True}])
+    clone = state.copy()
+    clone.sorts[0]["desc"] = False
+    assert state.sorts[0]["desc"] is True
+    path = str(tmp_path / "views.json")
+    B.save(path, {u"QA": state})
+    loaded = B.load(path)[u"QA"]
+    assert loaded.sorts == [{"field": B.ref_of(AVAILABLE[1]), "desc": True}]
+
+
+def test_old_workspaces_without_sorts_still_load():
+    data = {"category": {"id": 1, "name": u"Walls"}, "fields": [],
+            "rules": []}
+    assert B.BuilderState.from_dict(u"Old", data).sorts == []
+
+
+def test_sort_label():
+    sort = {"field": B.ref_of(AVAILABLE[3]), "desc": True}
+    assert B.sort_label(sort) == u"Finish (type), descending"
+
+
+def test_sort_key_orders_like_revit():
+    texts = [u"Level 10", u"", u"level 2", u"Level 1"]
+    ordered = sorted(texts, key=lambda t: B.sort_key(V.KIND_STRING, None, t))
+    assert ordered == [u"", u"Level 1", u"level 2", u"Level 10"]
+    # Numbers and lengths by value, not by their text.
+    cells = [(u"10' - 0\"", 10.0), (u"9' - 6\"", 9.5), (u"", None)]
+    ordered = sorted(cells, key=lambda c: B.sort_key(V.KIND_DOUBLE, c[1],
+                                                     c[0]))
+    assert [c[0] for c in ordered] == [u"", u"9' - 6\"", u"10' - 0\""]
+
+
+def test_move_clamps_at_the_ends():
+    assert B.move([1, 2, 3], 0, -1) == [1, 2, 3]
+    assert B.move([1, 2, 3], 0, 1) == [2, 1, 3]
+    assert B.move([1, 2, 3], 2, 1) == [1, 2, 3]
+    assert B.move([1, 2, 3], 5, 1) == [1, 2, 3]
 
 
 def test_unique_name():
