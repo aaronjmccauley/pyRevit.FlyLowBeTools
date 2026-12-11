@@ -17,7 +17,7 @@ from Autodesk.Revit.UI import ExternalEvent, IExternalEventHandler
 
 from pyrevit import forms, script
 
-from flylow_matlist import APP_NAME, revit as R
+from flylow_matlist import APP_NAME, hints, revit as R
 
 APPDOMAIN_KEY = "FlyLowBeTools.MatList.window"
 CONFIG_SECTION = "FlyLowBeTools.MatList"
@@ -60,7 +60,7 @@ class ScanHandler(IExternalEventHandler):
             scan_into(uiapp, window, check_only)
         except Exception:
             script.get_logger().error(traceback.format_exc())
-            window.StatusText.Text = u"Scan failed: see the pyRevit log."
+            window.StatusText.Text = hints.SCAN_PROBLEM
 
     def GetName(self):
         return APP_NAME

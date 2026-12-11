@@ -8,4 +8,4 @@ CPython 3 so pytest can check them; revit.py, window.py and app.py need
 Revit.
 """
 APP_NAME = u"MatList"
-__version__ = u"0.1"
+__version__ = u"0.1.1"

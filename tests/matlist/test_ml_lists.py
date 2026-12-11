@@ -52,3 +52,24 @@ def test_favorites_round_trip_and_bad_data():
 def test_unused_starts_collapsed():
     assert L.START_EXPANDED[L.UNUSED] is False
     assert L.START_EXPANDED[L.USED] and L.START_EXPANDED[L.FAVORITES]
+
+
+def test_expanded_defaults_when_nothing_saved():
+    assert L.load_expanded(u"") == L.START_EXPANDED
+    assert L.load_expanded(None) == L.START_EXPANDED
+
+
+def test_expanded_round_trip():
+    for state in ({L.FAVORITES: True, L.USED: False, L.UNUSED: True},
+                  {L.FAVORITES: False, L.USED: False, L.UNUSED: False},
+                  {L.FAVORITES: True, L.USED: True, L.UNUSED: True}):
+        assert L.load_expanded(L.dump_expanded(state)) == state
+
+
+def test_empty_list_text_says_why_and_what_to_do():
+    from flylow_matlist import hints
+    assert hints.empty_text(L.USED, True, True) == hints.NO_MATCHES
+    for key in L.SECTIONS:
+        text = hints.empty_text(key, False, False)
+        assert text and text != u"None."
+    assert u"star" in hints.empty_text(L.FAVORITES, True, False)

@@ -24,6 +24,24 @@ SECTION_TITLES = {
 # families that were loaded but never placed.
 START_EXPANDED = {FAVORITES: True, USED: True, UNUSED: False}
 
+
+def load_expanded(text):
+    """{section: open?} from the saved "expanded" option: a comma list of
+    the open sections. Nothing saved yet gives START_EXPANDED."""
+    if text is None or not u"{0}".format(text).strip():
+        return dict(START_EXPANDED)
+    if u"{0}".format(text).strip() == u"-":
+        return dict((key, False) for key in SECTIONS)
+    open_keys = set(p.strip() for p in u"{0}".format(text).split(u","))
+    return dict((key, key in open_keys) for key in SECTIONS)
+
+
+def dump_expanded(state):
+    """The saved form of {section: open?}. "-" means every list closed
+    (an empty option reads as "never saved")."""
+    keys = [key for key in SECTIONS if state.get(key)]
+    return u",".join(keys) if keys else u"-"
+
 try:
     _text = unicode  # noqa: F821 - IronPython 2.7
 except NameError:  # CPython 3

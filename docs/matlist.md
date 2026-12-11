@@ -1,4 +1,4 @@
-# MatList (v0.1)
+# MatList (v0.1.1)
 
 **Materials panel → MatList.** A panel that stays open beside the model with every material name in it, so a name can be copied and pasted straight into a material parameter without opening the Material Browser. It replaces keeping a text file of material names open on the side. Personal-use version: whole numbers are kept for versions that are ready to share.
 
@@ -15,7 +15,9 @@
 
 ## Keys
 
-The "?" beside the hint line lists them: Up/Down move, Enter or Ctrl+C copy, Ctrl+D star, Esc clears the search, F5 refreshes.
+The "?" beside the hint line lists them: Up/Down move, Enter or Ctrl+C copy, Ctrl+D star, Esc clears the search (and closes the panel when the search is empty), F5 refreshes.
+
+Which lists are open or folded is remembered. An open list with nothing in it says why and what to do.
 
 ## How "used" is worked out
 
