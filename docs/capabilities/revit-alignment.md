@@ -40,6 +40,7 @@ Status and source rules: see [README.md](README.md).
 | Hosted families (doors, windows, face-based) only slide along their host, so a move across the host is partly lost. | Inferred; Super Align compares the location point before and after to count them | | 2026-12-11 |
 | A placed group moves as one element; a member can't be moved on its own outside Edit Group. | Inferred (whole group); Untested (member). Super Align skips members | | |
 | Moving a wall drags walls joined to it. | Inferred (same as Revit's Move) | | |
+| `UIApplication.MainWindowExtents` is "the screen pixel coordinates of the Revit main window"; Super Align opens in its bottom-left corner. | Verified | [MainWindowExtents](https://help.autodesk.com/cloudhelp/2026/ENU/Revit-API-MainReference/files/html/1e99edf8-234b-b636-ce88-dde92a75e8a8.htm) (Official) | 2026-12-11 |
 | `Selection.PickObject` works when called from an `ExternalEvent` raised by a modeless window. | Untested (Super Align's key object and line picks depend on it) | | |
 
 ## Open questions

@@ -113,10 +113,11 @@ The UX checklist (docs/ux-standards.md) applies to every tool. What an existing 
 
 - It's a dialog, so it opens centred on Revit and doesn't remember its size.
 
-**Super Align 0.1.0**
+**Super Align 0.2.0**
 
 - No default button, so Enter does nothing (every button acts on the selection; there's no single main action).
-- The pinned question is pyRevit's alert box, not a TaskDialog.
+- The align and distribute buttons are pictures only, named in their tooltips, to keep the palette small (Aaron, 2026-12-11).
+- It always opens in Revit's bottom-left corner instead of where it was last closed (Aaron's choice); only its size is remembered.
 
 **MatList 0.1.1**
 

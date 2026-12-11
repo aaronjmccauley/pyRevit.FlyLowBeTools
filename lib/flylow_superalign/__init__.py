@@ -7,4 +7,4 @@ Pure-Python modules (layout, hints) run under IronPython 2.7 and CPython 3
 so pytest can check them; revit.py, window.py and app.py need Revit.
 """
 APP_NAME = u"Super Align"
-__version__ = u"0.1.0"
+__version__ = u"0.2.0"
